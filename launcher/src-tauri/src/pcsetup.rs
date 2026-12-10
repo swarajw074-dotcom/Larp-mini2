@@ -691,7 +691,7 @@ pub fn apply(id: &str, config: &Config, root: &Path) -> Result<String> {
 // Saves from LarpCity
 // ---------------------------------------------------------------------------
 
-const TITLE: &str = "7952987A";
+pub(crate) const TITLE: &str = "7952987A";
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -705,7 +705,7 @@ pub struct SaveSource {
     pub newest: u64,
 }
 
-fn story_slots(saves: &Path) -> (usize, u64) {
+pub(crate) fn story_slots(saves: &Path) -> (usize, u64) {
     let mut slots = 0;
     let mut newest = 0;
     let Ok(profiles) = fs::read_dir(saves) else { return (0, 0) };
@@ -775,41 +775,30 @@ pub fn find_saves(current: &Path, extra: Option<&Path>) -> Vec<SaveSource> {
     found
 }
 
-fn copy_tree(from: &Path, to: &Path) -> Result<u64> {
-    fs::create_dir_all(to)?;
-    let mut copied = 0;
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        let target = to.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copied += copy_tree(&entry.path(), &target)?;
-        } else {
-            fs::copy(entry.path(), &target)?;
-            copied += 1;
-        }
-    }
-    Ok(copied)
-}
-
-/// Copies the saves of `source` (a `data` folder) into VODKA's `data_dir`,
-/// after moving VODKA's own saves to `saves-backup-<time>` beside them.
-pub fn import_saves(source: &Path, data_dir: &Path) -> Result<String> {
+/// Copies the saves of `source` (a `data` folder) into save profile
+/// `profile` of VODKA's `data_dir` (empty: the default profile), after
+/// moving that profile's own saves to `saves-backup-<time>` beside them.
+pub fn import_saves(source: &Path, data_dir: &Path, profile: &str) -> Result<String> {
     let from = source.join(TITLE).join("saves");
     if !from.is_dir() {
         bail!("No saves in {}", source.display());
     }
-    let title = data_dir.join(TITLE);
-    fs::create_dir_all(&title)?;
-    let to = title.join("saves");
-    let mut note = String::new();
-    if to.exists() {
-        let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let backup = title.join(format!("saves-backup-{stamp}"));
-        fs::rename(&to, &backup).with_context(|| format!("Backing up {}", to.display()))?;
-        note = format!(" Your previous VODKA saves were kept in {}.", backup.display());
+    if !crate::profiles::exists(data_dir, profile) {
+        bail!("Save profile {profile} no longer exists");
     }
-    let copied = copy_tree(&from, &to).context("Copying the saves")?;
-    Ok(format!("Imported {copied} save files.{note}"))
+    let to = crate::profiles::saves_dir(data_dir, profile);
+    let parent = to.parent().context("Save folder has no parent")?.to_owned();
+    fs::create_dir_all(&parent)?;
+    let mut note = String::new();
+    if to.exists() && fs::read_dir(&to).is_ok_and(|mut d| d.next().is_some()) {
+        let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let backup = parent.join(format!("saves-backup-{stamp}"));
+        fs::rename(&to, &backup).with_context(|| format!("Backing up {}", to.display()))?;
+        note = format!(" Your previous saves were kept in {}.", backup.display());
+    }
+    let copied = crate::profiles::copy_tree(&from, &to).context("Copying the saves")?;
+    let into = if profile.is_empty() { String::new() } else { format!(" into profile {profile}") };
+    Ok(format!("Imported {copied} save files{into}.{note}"))
 }
 
 #[cfg(test)]
@@ -867,11 +856,21 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].slots, 1);
 
-        let message = import_saves(&larp, &vodka).unwrap();
+        let message = import_saves(&larp, &vodka, "").unwrap();
         assert!(message.contains("Imported 1"), "{message}");
         assert!(vodka.join(TITLE).join("saves").join("0009000000000001").is_dir());
         let backups = fs::read_dir(vodka.join(TITLE)).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("saves-backup-")).count();
         assert_eq!(backups, 1);
+
+        // Into a named profile: the default saves are left alone.
+        assert!(import_saves(&larp, &vodka, "Imported").is_err(), "the profile must exist");
+        crate::profiles::create(&vodka, "Imported", None).unwrap();
+        let message = import_saves(&larp, &vodka, "Imported").unwrap();
+        assert!(message.contains("into profile Imported"), "{message}");
+        let profile = crate::profiles::saves_dir(&vodka, "Imported");
+        assert!(profile.join("0009000000000001").is_dir());
+        assert!(!profile.parent().unwrap().read_dir().unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("saves-backup-")));
+        assert!(vodka.join(TITLE).join("saves").join("0009000000000001").is_dir());
     }
 
     #[test]

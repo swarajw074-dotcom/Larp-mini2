@@ -111,12 +111,42 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
     Ok(())
 }
 
-pub fn path(data_dir: &Path) -> std::path::PathBuf {
-    data_dir.join("7952987A").join("settings.ini")
+/// The settings file of save profile `profile` (empty: the default one,
+/// `7952987A\settings.ini`; a named one keeps its own in its folder, see
+/// `crate::profiles`).
+pub fn path(data_dir: &Path, profile: &str) -> std::path::PathBuf {
+    if profile.is_empty() {
+        data_dir.join("7952987A").join("settings.ini")
+    } else {
+        crate::profiles::meta_dir(data_dir, profile).join("settings.ini")
+    }
 }
 
-pub fn load(data_dir: &Path) -> Result<Values> {
-    Ok(parse(&read_optional(&path(data_dir))?))
+/// The text `profile`'s settings start from: its own file, or, for a named
+/// profile made before profiles had their own settings, the default one's
+/// (what the game used for it until then).
+pub(crate) fn read_for(data_dir: &Path, profile: &str) -> Result<String> {
+    ensure!(
+        crate::profiles::exists(data_dir, profile),
+        "Save profile {profile} no longer exists. Pick another one on the Play screen."
+    );
+    let own = path(data_dir, profile);
+    if profile.is_empty() || own.exists() {
+        read_optional(&own)
+    } else {
+        read_optional(&path(data_dir, ""))
+    }
+}
+
+pub fn load(data_dir: &Path, profile: &str) -> Result<Values> {
+    Ok(parse(&read_for(data_dir, profile)?))
+}
+
+/// Gives profile `to` a copy of profile `from`'s settings.
+pub fn copy(data_dir: &Path, from: &str, to: &str) -> Result<()> {
+    let text = read_for(data_dir, from)?;
+    ensure!(crate::profiles::exists(data_dir, to), "That profile no longer exists");
+    atomic_write(&path(data_dir, to), text.as_bytes())
 }
 
 fn comment_only(line: &str) -> Option<String> {
@@ -250,9 +280,9 @@ fn rewrite(text: &str, changes: &Values) -> Result<String> {
     Ok(format!("{bom}{}{newline}", out.join(newline)))
 }
 
-pub fn save(data_dir: &Path, changes: &Values) -> Result<Values> {
-    let path = path(data_dir);
-    let before = read_optional(&path)?;
+pub fn save(data_dir: &Path, profile: &str, changes: &Values) -> Result<Values> {
+    let before = read_for(data_dir, profile)?;
+    let path = path(data_dir, profile);
     let after = rewrite(&before, changes)?;
     if before != after || !path.exists() {
         atomic_write(&path, after.as_bytes())?;
@@ -269,8 +299,8 @@ mod tests {
         for line in ["upscaler_mode = native\r\n", "upscaler_mode = 1.0\r\n"] {
             let temp = tempfile::tempdir().unwrap();
             let text = format!("[picture]\r\n{line}");
-            atomic_write(&path(temp.path()), text.as_bytes()).unwrap();
-            assert_eq!(load(temp.path()).unwrap()["upscaler_mode"], "native", "{line}");
+            atomic_write(&path(temp.path(), ""), text.as_bytes()).unwrap();
+            assert_eq!(load(temp.path(), "").unwrap()["upscaler_mode"], "native", "{line}");
         }
     }
 
@@ -288,15 +318,15 @@ mod tests {
             "[untested]\r\n",
             "water_quality = high\r\n",
         );
-        atomic_write(&path(temp.path()), original.as_bytes()).unwrap();
-        assert_eq!(load(temp.path()).unwrap()["upscaler_mode"], "performance");
+        atomic_write(&path(temp.path(), ""), original.as_bytes()).unwrap();
+        assert_eq!(load(temp.path(), "").unwrap()["upscaler_mode"], "performance");
         let edits = Values::from([
             ("frame_rate".into(), "30".into()),
             ("motion_blur".into(), "off".into()),
             ("vehicle_hd_count".into(), "4".into()),
         ]);
-        let loaded = save(temp.path(), &edits).unwrap();
-        let updated = fs::read_to_string(path(temp.path())).unwrap();
+        let loaded = save(temp.path(), "", &edits).unwrap();
+        let updated = fs::read_to_string(path(temp.path(), "")).unwrap();
         assert!(updated.starts_with("\u{feff}; header\r\n[picture]"));
         for comment in ["; cap", "# active", "; launch only", "; existing note"] {
             assert!(updated.contains(comment));
@@ -304,10 +334,38 @@ mod tests {
         assert!(updated.contains("newer_key = setting"));
         assert_eq!(loaded["water_quality"], "high");
         assert_eq!(loaded["frame_rate"], "30");
-        assert_eq!(loaded, load(temp.path()).unwrap());
+        assert_eq!(loaded, load(temp.path(), "").unwrap());
         assert!(!updated.contains("resolution ="));
         assert!(!updated.contains(" = default"));
         assert_eq!(rewrite(&updated, &edits).unwrap(), updated);
+    }
+
+    #[test]
+    fn each_save_profile_has_its_own_settings() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path();
+        let cap = |fps: &str| Values::from([("frame_rate".into(), fps.into())]);
+        save(data, "", &cap("60")).unwrap();
+        crate::profiles::create(data, "Old", None).unwrap();
+
+        // A profile without its own file shows the default's settings and
+        // gets its own file on the first change.
+        assert!(!path(data, "Old").exists());
+        assert_eq!(load(data, "Old").unwrap()["frame_rate"], "60");
+        save(data, "Old", &cap("30")).unwrap();
+        assert_eq!(load(data, "Old").unwrap()["frame_rate"], "30");
+        assert_eq!(load(data, "").unwrap()["frame_rate"], "60", "the default profile keeps its own");
+        assert_eq!(
+            path(data, "Old"),
+            data.join("7952987A").join("profiles").join("Old").join("settings.ini")
+        );
+
+        crate::profiles::create(data, "New", None).unwrap();
+        copy(data, "Old", "New").unwrap();
+        assert_eq!(load(data, "New").unwrap()["frame_rate"], "30");
+        assert!(load(data, "Gone").is_err());
+        assert!(save(data, "Gone", &cap("30")).is_err());
+        assert!(!crate::profiles::meta_dir(data, "Gone").exists());
     }
 
     #[test]
@@ -327,7 +385,7 @@ mod tests {
             ("dark_edges".into(), "off".into()),
             ("heat_haze".into(), "off".into()),
         ]);
-        let loaded = save(temp.path(), &edits).unwrap();
+        let loaded = save(temp.path(), "", &edits).unwrap();
         for key in ["depth_of_field", "vignette", "aim_vignette", "dark_edges", "heat_haze"] {
             assert_eq!(loaded.get(key).map(String::as_str), Some("off"), "{key}");
         }

@@ -1,6 +1,7 @@
 //! Native mods: every `.dll` and `.asi` in the `mods` folder beside
 //! `vodka.exe` (and in `LARP_MODS_DIR`, when set) is loaded before the title
-//! starts. Ported from LarpCity's `apps/larp/src/mods.rs` (the `mods\`
+//! starts, after the save profile's own mods (`LARP_PROFILE_MODS_DIR`;
+//! `LARP_SHARED_MODS=0` loads only those, see [`mod_dirs_from`]). Ported from LarpCity's `apps/larp/src/mods.rs` (the `mods\`
 //! loader; its MFG Unlocker, `winmm.dll` and host-name parts are not part of
 //! this port). `LARP_NO_MODS=1` turns it off.
 //!
@@ -116,14 +117,23 @@ fn load_folders(folders: Vec<Vec<PathBuf>>, mut load: impl FnMut(&Path) -> Resul
     }
 }
 
-/// The folders mods are read from, in order: `LARP_MODS_DIR` when set, then
-/// `mods` beside the executable.
+/// The folders mods are read from ([`mod_dirs_from`]), from the environment.
 fn mod_dirs() -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    if let Some(dir) = std::env::var_os("LARP_MODS_DIR").filter(|v| !v.is_empty()) {
-        dirs.push(PathBuf::from(dir));
-    }
-    if let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|d| d.join("mods"))) {
+    let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let shared = !std::env::var("LARP_SHARED_MODS").is_ok_and(|v| v.trim() == "0");
+    let beside_exe = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|d| d.join("mods")));
+    mod_dirs_from(var("LARP_PROFILE_MODS_DIR"), shared, var("LARP_MODS_DIR"), beside_exe)
+}
+
+/// The folders mods are read from, in order: the save profile's own `mods`
+/// folder (`LARP_PROFILE_MODS_DIR`, from the launcher), then, unless the
+/// profile turned the shared mods off (`LARP_SHARED_MODS=0`), `LARP_MODS_DIR`
+/// and `mods` beside the executable. A file name in an earlier folder wins
+/// ([`load_folders`]), so a profile's copy of a mod replaces the shared one.
+fn mod_dirs_from(profile: Option<PathBuf>, shared: bool, extra: Option<PathBuf>, beside_exe: Option<PathBuf>) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    let shared_dirs = if shared { [extra, beside_exe] } else { [None, None] };
+    for dir in std::iter::once(profile).chain(shared_dirs).flatten() {
         if !dirs.contains(&dir) {
             dirs.push(dir);
         }
@@ -187,7 +197,7 @@ pub fn load_mods() {
 
 #[cfg(test)]
 mod tests {
-    use super::{ModEvent, load_folders};
+    use super::{ModEvent, load_folders, mod_dirs_from};
     use std::path::PathBuf;
 
     fn run(folders: Vec<Vec<&str>>, fail: &[&str]) -> Vec<ModEvent> {
@@ -229,5 +239,25 @@ mod tests {
             events,
             vec![ModEvent::Failed("m/ViceHook.dll".into(), 126), ModEvent::Loaded("m/x.asi".into())]
         );
+    }
+
+    #[test]
+    fn profile_mods_come_first_and_shared_ones_can_be_skipped() {
+        let p = |s: &str| Some(PathBuf::from(s));
+        let all = mod_dirs_from(p("prof"), true, p("extra"), p("exe"));
+        assert_eq!(all, [PathBuf::from("prof"), "extra".into(), "exe".into()]);
+        assert_eq!(mod_dirs_from(p("prof"), false, p("extra"), p("exe")), [PathBuf::from("prof")]);
+        assert_eq!(mod_dirs_from(None, true, None, p("exe")), [PathBuf::from("exe")], "without the launcher: as before");
+        assert!(mod_dirs_from(None, false, p("extra"), p("exe")).is_empty());
+        assert_eq!(mod_dirs_from(p("exe"), true, None, p("exe")), [PathBuf::from("exe")]);
+
+        // A profile's copy of a mod replaces the shared one.
+        let mut events = Vec::new();
+        load_folders(
+            vec![vec!["prof/a.dll".into()], vec!["exe/A.dll".into(), "exe/b.dll".into()]],
+            |_| Ok(()),
+            |e| events.push(e),
+        );
+        assert_eq!(events, vec![ModEvent::Loaded("prof/a.dll".into()), ModEvent::Loaded("exe/b.dll".into())]);
     }
 }

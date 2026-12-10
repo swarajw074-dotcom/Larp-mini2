@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { open } from '@tauri-apps/plugin-dialog'
+import { open, save } from '@tauri-apps/plugin-dialog'
 import {
   advancedEngineFields,
   advancedGroup,
@@ -65,6 +65,7 @@ import type {
   ProcessStatus,
   PromptStyle,
   RuntimeProgress,
+  SaveProfile,
   SaveSource,
   SetupCheck,
   SettingsTab,
@@ -524,10 +525,14 @@ function flushSettingWrites(flashLabel?: string): Promise<void> {
   settingsRequest++
   updateSyncPill()
   const dataDir = config.paths.dataDir
-  const write = settingsQueue.then(() => invoke<Values>('save_settings', { dataDir, changes: batch }))
+  // The profile the change was made for, even if the player switches before it is written.
+  const profile = config.launch.saveProfile ?? ''
+  const write = settingsQueue.then(() => invoke<Values>('save_settings', { dataDir, profile, changes: batch }))
   settingsQueue = write
     .then(result => {
-      values = result
+      // A write for a profile the player has switched away from must not
+      // replace the settings now shown.
+      if (profile === (config.launch.saveProfile ?? '')) values = result
       if (flashLabel) flashSaved(`Saved · ${flashLabel}`)
     })
     .catch(error => {
@@ -667,7 +672,7 @@ function getTopbarSubtitle(): string {
     case 'Setup':
       return 'Checks your PC for the usual causes of crashes and low FPS, and fixes them in one click.'
     case 'Settings':
-      return 'Synced with settings.ini and the launcher config. Changes save automatically and apply the next time the game starts.'
+      return `Graphics settings of the ${profileLabel(config.launch.saveProfile ?? '')} save profile, plus the launcher config. Changes save automatically and apply the next time the game starts.`
     case 'Runtimes': {
       const verified = packages.filter(p => p.status === 'Verified').length
       return runtimesChecked
@@ -1299,9 +1304,11 @@ function renderPlay(): string {
           </dl>
         </div>
 
+      <section class="quick-card profile-card" id="save-profiles-card" aria-label="Save profile">${renderSaveProfilesInner()}</section>
+
       <section class="quick-card" aria-label="Quick graphics settings">
         <div class="section-head">
-          <h2 class="section-title">Quick settings</h2>
+          <h2 class="section-title">Quick settings <span class="profile-for" id="quick-settings-profile">${esc(profileForLabel())}</span></h2>
           <button type="button" class="link-btn" data-jump-settings="graphics">
             <span>All settings</span>${icons.arrowRight}
           </button>
@@ -1311,6 +1318,528 @@ function renderPlay(): string {
 
       <footer class="facts-bar" id="play-facts">${renderFactsBarInner()}</footer>
     </div>`
+}
+
+/* ============================================================================
+ * SAVE PROFILES (Play screen)
+ * ============================================================================ */
+
+function profileLabel(name: string): string {
+  return name || 'Default'
+}
+
+function describeProfile(p: SaveProfile | undefined): string {
+  if (!p) return 'No saves yet'
+  const saves = p.slots ? `${p.slots} save${p.slots === 1 ? '' : 's'}` : 'No saves yet'
+  return p.newest ? `${saves} · last saved ${new Date(p.newest * 1000).toLocaleString()}` : saves
+}
+
+/**
+ * Built-in profile icons (16px, stroke), drawn when a profile has no picture:
+ * original line art in the spirit of the game's sunny, neon coastal city.
+ */
+const profileIcons: Record<string, { label: string; svg: string }> = {
+  palm: {
+    label: 'Palm tree',
+    svg: '<path d="M8 14.5c.4-3 .3-5.5-.4-8"/><path d="M7.6 6.5C6.5 4.8 4.6 4.2 2.6 4.9"/><path d="M7.6 6.5c.8-1.9 2.7-2.9 5-2.5"/><path d="M7.6 6.5c-1.8-.1-3.4.9-4.3 2.6"/><path d="M7.6 6.5c2-.5 4 .4 5.3 2.1"/><path d="M7.6 6.5c-.2-1.8-1-3.3-2.4-4.3"/><path d="M5 14.5h6"/>',
+  },
+  sunset: {
+    label: 'Sunset',
+    svg: '<path d="M4 9.5a4 4 0 0 1 8 0"/><path d="M2 9.5h12M4 11.8h8M6 13.8h4"/><path d="M8 3v1.3M3.4 5l.9.9M12.6 5l-.9.9"/>',
+  },
+  car: {
+    label: 'Sports car',
+    svg: '<path d="M1.8 10.6V9.4c0-.5.3-.9.8-1l2.4-.6 2-1.9c.3-.3.7-.4 1.1-.4h2.3c.5 0 .9.2 1.2.6l1.4 1.7 1 .3c.4.1.6.5.6.9v1.6Z"/><path d="M6.4 7.8h5.8"/><circle cx="4.6" cy="11" r="1.3"/><circle cx="11.4" cy="11" r="1.3"/>',
+  },
+  boat: {
+    label: 'Speedboat',
+    svg: '<path d="M1.8 9.5h12l-1.6 2.6H4.2Z"/><path d="M5 9.5l1.6-2.6h3.6l1.4 2.6"/><path d="M1.5 13.8c1 .6 2 .6 3 0s2-.6 3 0 2 .6 3 0 2-.6 3 0"/>',
+  },
+  cash: {
+    label: 'Cash',
+    svg: '<rect x="1.8" y="4.5" width="12.4" height="7" rx="1"/><circle cx="8" cy="8" r="1.8"/><path d="M4 6.5v3M12 6.5v3"/>',
+  },
+  badge: {
+    label: 'Police badge',
+    svg: '<path d="m8 1.8 1.6 2.4 2.8-.4-.6 2.8L14 8.5l-2.2 1.6.6 2.8-2.8-.4L8 14.9l-1.6-2.4-2.8.4.6-2.8L2 8.5l2.2-1.9-.6-2.8 2.8.4Z"/><circle cx="8" cy="8.3" r="1.6"/>',
+  },
+  bag: {
+    label: 'Money bag',
+    svg: '<path d="M6 4.2h4l-1 1.6c2.4 1 4 3.2 4 5.5 0 1.6-1.3 2.7-3 2.7H6c-1.7 0-3-1.1-3-2.7 0-2.3 1.6-4.5 4-5.5Z"/><path d="M6.6 2.4 8 3.4l1.4-1"/><path d="M8.9 8.4c-.3-.4-.8-.6-1.3-.5-.6.1-.9.5-.8 1 .1.9 2.3.6 2.3 1.6 0 .5-.5.9-1.2.9-.5 0-1-.2-1.3-.6M8 7.2v.7M8 11.4v.7"/>',
+  },
+  flamingo: {
+    label: 'Flamingo',
+    svg: '<path d="M9.6 3.2c-1-.9-2.6-.4-2.6 1 0 1.5 2.4 2 2.4 3.6"/><path d="m9.6 3.2 1.4.7-1.2.5"/><path d="M9.4 7.8c-2.6-.6-5.4.6-5.9 2.4 2.2.6 4.7.3 6.3-1"/><path d="M7.4 10.6v3.8M7.4 12.2l1.6-.8"/>',
+  },
+  skull: {
+    label: 'Skull',
+    svg: '<path d="M8 2a5 5 0 0 0-5 5c0 1.7.8 2.9 2 3.6V13h6v-2.4c1.2-.7 2-1.9 2-3.6a5 5 0 0 0-5-5Z"/><circle cx="6" cy="7.4" r="1"/><circle cx="10" cy="7.4" r="1"/><path d="M7 13v-1.4M9 13v-1.4"/>',
+  },
+  controller: {
+    label: 'Controller',
+    svg: '<path d="M5 5.5h6a3 3 0 0 1 2.9 2.3l.6 2.6a1.6 1.6 0 0 1-2.7 1.5L10.3 10H5.7l-1.5 1.9a1.6 1.6 0 0 1-2.7-1.5l.6-2.6A3 3 0 0 1 5 5.5Z"/><path d="M5 7.3v1.6M4.2 8.1h1.6"/><circle cx="10.6" cy="7.6" r=".4"/><circle cx="11.6" cy="8.6" r=".4"/>',
+  },
+}
+
+/** The icon a profile without one of its own shows: Default gets the palm. */
+const DEFAULT_PROFILE_ICON = 'palm'
+
+/**
+ * Profile accent colors, named for the setting (ids kept from the first set,
+ * so saved profiles keep their color). All keep white text readable.
+ */
+const profileColors: Record<string, { label: string; hex: string }> = {
+  orange: { label: 'Sunset', hex: '#ee6a2c' },
+  pink: { label: 'Flamingo', hex: '#e0457f' },
+  violet: { label: 'Neon', hex: '#8a46e8' },
+  blue: { label: 'Ocean', hex: '#1f78d1' },
+  teal: { label: 'Lagoon', hex: '#0e8f8a' },
+  green: { label: 'Palm', hex: '#2b8f4e' },
+  gold: { label: 'Gold', hex: '#c08a0c' },
+  red: { label: 'Cherry', hex: '#d23a45' },
+}
+
+/** The color id a profile shows: its own, else one picked from its name. */
+function profileColor(p: SaveProfile): string {
+  if (profileColors[p.color]) return p.color
+  if (!p.name) return 'orange'
+  const ids = Object.keys(profileColors)
+  let hash = 0
+  for (const ch of p.name) hash = (hash * 31 + ch.codePointAt(0)!) >>> 0
+  return ids[hash % ids.length]
+}
+
+function profileArt(p: SaveProfile, size: 'lg' | 'sm' = 'lg'): string {
+  const hex = profileColors[profileColor(p)].hex
+  if (p.picture) {
+    return `<span class="profile-art ${size} has-picture" style="--tile:${hex}"><img src="${esc(p.picture)}" alt=""></span>`
+  }
+  const icon = profileIcons[p.icon] ?? (p.name ? null : profileIcons[DEFAULT_PROFILE_ICON])
+  const inner = icon
+    ? `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon.svg}</svg>`
+    : `<span class="profile-initial">${esc([...profileLabel(p.name)][0]?.toUpperCase() ?? '?')}</span>`
+  return `<span class="profile-art ${size}" style="--tile:${hex}">${inner}</span>`
+}
+
+function profileModsLine(p: SaveProfile): string {
+  const own = p.mods ? `${p.mods} mod${p.mods === 1 ? '' : 's'}` : ''
+  if (p.sharedMods) return own ? `${own} + shared mods` : 'Shared mods'
+  return own ? `Only its ${own}` : 'No mods'
+}
+
+function renderProfileTile(p: SaveProfile, active: string, locked: boolean): string {
+  const isActive = p.name === active
+  const managing = profileManage === p.name
+  const label = profileLabel(p.name)
+  return `
+    <div class="profile-tile${isActive ? ' is-active' : ''}${managing ? ' is-managing' : ''}">
+      <button type="button" class="profile-pick" role="radio" aria-checked="${isActive}" data-profile-pick="${esc(p.name)}"
+        aria-label="${esc(label)}: ${esc(describeProfile(p))}"${locked ? ' disabled' : ''}>
+        ${profileArt(p)}
+        <span class="profile-tile-text">
+          <span class="profile-tile-name">${esc(label)}${isActive ? `<span class="profile-active-mark">${icons.check}</span>` : ''}</span>
+          <span class="profile-tile-meta">${p.slots ? `${p.slots} save${p.slots === 1 ? '' : 's'}` : 'No saves yet'}</span>
+          <span class="profile-tile-meta">${esc(profileModsLine(p))}</span>
+        </span>
+      </button>
+      <button type="button" class="profile-more" data-profile-manage="${esc(p.name)}" aria-expanded="${managing}"
+        aria-label="Manage ${esc(label)}" title="Picture, mods, rename, delete"${profileBusy ? ' disabled' : ''}>
+        <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>
+      </button>
+    </div>`
+}
+
+function renderProfileEditor(active: string, locked: boolean): string {
+  if (!profileEdit) return ''
+  const target = profileEdit.target
+  const verb =
+    profileEdit.mode === 'rename' ? `Rename ${esc(target)}` : profileEdit.mode === 'duplicate' ? `Copy of ${esc(profileLabel(target))}` : 'New profile'
+  const hint = profileEdit.error
+    ? esc(profileEdit.error)
+    : profileEdit.mode === 'new'
+      ? 'Starts with no saves and no mods of its own, and a copy of the current graphics settings and in-game options.'
+      : profileEdit.mode === 'duplicate'
+        ? 'Copies the saves, graphics settings, in-game options, picture and mods into a new profile.'
+        : target === active
+          ? 'Its saves, settings, picture and mods move with it.'
+          : 'Its saves, settings, picture and mods move with it.'
+  const dis = locked ? ' disabled' : ''
+  return `
+    <div class="profile-panel profile-edit">
+      <div class="profile-edit-row">
+        <label class="quick-label" for="profile-name">${verb}</label>
+        <input class="input profile-input" id="profile-name" data-profile-name maxlength="40" spellcheck="false"
+          value="${esc(profileEdit.value)}" placeholder="e.g. Modded run"${profileEdit.error ? ' aria-invalid="true"' : ''}${dis}>
+        <button type="button" class="btn sm primary" data-action="profile-commit"${dis}>${icons.check}<span>Save</span></button>
+        <button type="button" class="btn sm" data-action="profile-cancel"${dis}><span>Cancel</span></button>
+      </div>
+      <small class="quick-hint${profileEdit.error ? ' is-error' : ''}">${hint}</small>
+    </div>`
+}
+
+function renderProfileManager(p: SaveProfile, running: boolean): string {
+  const label = profileLabel(p.name)
+  const busy = profileBusy ? ' disabled' : ''
+  const stopped = profileBusy || running ? ' disabled' : ''
+  const color = profileColor(p)
+  const iconButtons = [
+    ['', p.name ? 'Initial' : profileIcons[DEFAULT_PROFILE_ICON].label],
+    ...Object.entries(profileIcons)
+      .filter(([id]) => p.name || id !== DEFAULT_PROFILE_ICON)
+      .map(([id, icon]) => [id, icon.label]),
+  ]
+    .map(([id, title]) => {
+      const pressed = !p.picture && (p.icon === id || (!profileIcons[p.icon] && id === ''))
+      const preview = profileArt({ ...p, picture: null, icon: id }, 'sm')
+      return `<button type="button" class="profile-choice" data-profile-icon="${esc(id)}" aria-pressed="${pressed}" title="${esc(title)}" aria-label="${esc(title)}"${busy}>${preview}</button>`
+    })
+    .join('')
+  const swatches = Object.entries(profileColors)
+    .map(
+      ([id, c]) =>
+        `<button type="button" class="profile-swatch" data-profile-color="${id}" aria-pressed="${id === color}" title="${c.label}" aria-label="${c.label}" style="--tile:${c.hex}"${busy}></button>`,
+    )
+    .join('')
+  const deleting = profileDeleteArmed
+  return `
+    <div class="profile-panel" role="region" aria-label="Manage ${esc(label)}">
+      <div class="profile-panel-head">
+        ${profileArt(p, 'sm')}
+        <div class="profile-panel-title">
+          <span class="quick-label">${esc(label)}</span>
+          <small class="quick-hint">${esc(describeProfile(p))}</small>
+        </div>
+        <button type="button" class="btn sm ghost" data-action="profile-close-manage" aria-label="Close">${icons.close}</button>
+      </div>
+
+      <div class="profile-panel-grid">
+        <div class="profile-panel-section">
+          <span class="profile-section-label">Picture</span>
+          <div class="profile-choices">${iconButtons}</div>
+          <div class="profile-swatches">${swatches}</div>
+          <div class="profile-row-actions">
+            <button type="button" class="btn sm" data-action="profile-picture"${busy}>${icons.upload}<span>${p.picture ? 'Change image…' : 'Use your own image…'}</span></button>
+            ${p.picture ? `<button type="button" class="btn sm" data-action="profile-picture-clear"${busy}><span>Remove image</span></button>` : ''}
+          </div>
+          <small class="quick-hint">PNG, JPEG, WebP or GIF up to 4 MB. A copy is kept with the profile.</small>
+        </div>
+
+        <div class="profile-panel-section">
+          <span class="profile-section-label">Mods</span>
+          <div class="profile-row-actions">
+            <button type="button" class="btn sm" data-action="profile-open-mods"${busy}>${icons.folder}<span>Open mods folder</span></button>
+            <span class="quick-hint">${p.mods ? `${p.mods} mod${p.mods === 1 ? '' : 's'} of its own` : 'No mods of its own yet'}</span>
+          </div>
+          <div class="profile-shared">
+            <span class="quick-hint">Also load the shared mods (the <code>mods</code> folder beside vodka.exe)</span>
+            <div class="segmented" role="group" aria-label="Shared mods">
+              <button type="button" class="seg-btn" data-profile-shared="1" aria-pressed="${p.sharedMods}"${stopped}>On</button>
+              <button type="button" class="seg-btn" data-profile-shared="0" aria-pressed="${!p.sharedMods}"${stopped}>Off</button>
+            </div>
+          </div>
+          <small class="quick-hint">Turn shared mods off for a clean, unmodded playthrough. Updates never touch either mods folder.</small>
+        </div>
+
+        <div class="profile-panel-section profile-export">
+          <span class="profile-section-label">Export to ZIP</span>
+          <div class="profile-row-actions">
+            <button type="button" class="btn sm" data-action="profile-export-saves"${stopped} title="Only the story saves, as the game's saves folder">${icons.download}<span>Export saves…</span></button>
+            <button type="button" class="btn sm" data-action="profile-export-full"${stopped} title="Saves plus VODKA's graphics settings, in-game options and picture">${icons.download}<span>Export full VODKA profile…</span></button>
+            <label class="profile-check"><input type="checkbox" data-profile-export-mods${profileExportMods ? ' checked' : ''}${stopped}> Include its mods in the full export</label>
+          </div>
+          <small class="quick-hint"><b>Saves</b> is the standard export: just the story saves, to back up or copy anywhere. <b>Full VODKA profile</b> also takes the graphics settings, in-game options and picture, and imports as a complete profile.</small>
+        </div>
+      </div>
+
+      <div class="profile-panel-foot">
+        <button type="button" class="btn sm" data-action="profile-duplicate"${stopped}>${icons.copy}<span>Duplicate</span></button>
+        ${p.name ? `<button type="button" class="btn sm" data-action="profile-rename"${stopped}><span>Rename</span></button>` : ''}
+        ${
+          p.name
+            ? `<button type="button" class="btn sm${deleting ? ' danger' : ''}" data-action="profile-delete"${stopped}
+                title="Moves the profile to profiles-deleted in your data folder; nothing is erased"><span>${deleting ? 'Confirm delete' : 'Delete'}</span></button>
+               ${deleting ? `<button type="button" class="btn sm" data-action="profile-cancel"><span>Keep</span></button>` : ''}`
+            : '<small class="quick-hint">The default profile uses your usual saves folder, so it cannot be renamed or deleted.</small>'
+        }
+      </div>
+    </div>`
+}
+
+function renderSaveProfilesInner(): string {
+  const active = config.launch.saveProfile ?? ''
+  const list = saveProfiles ?? []
+  const current = list.find(p => p.name === active)
+  const running = !!process?.active
+  const locked = running || profileBusy || saveProfiles === null
+  const missing = saveProfiles !== null && !!active && !current
+
+  const hint = missing
+    ? `${esc(active)} is no longer in your data folder. Pick another profile before playing.`
+    : running
+      ? 'Stop the game to switch or change profiles.'
+      : 'Each profile keeps its own story saves, mods, graphics settings and in-game options. The shader cache is shared.'
+
+  const tiles = saveProfiles === null
+    ? '<div class="profile-tile is-loading"><span class="quick-hint">Loading profiles…</span></div>'
+    : list.map(p => renderProfileTile(p, active, locked)).join('')
+  const add = `
+    <button type="button" class="profile-tile profile-add" data-action="profile-new"${locked ? ' disabled' : ''}>
+      <span class="profile-add-plus" aria-hidden="true">+</span><span>New profile</span>
+    </button>`
+
+  const managed = profileManage !== null ? list.find(p => p.name === profileManage) : undefined
+  const panel = profileEdit ? renderProfileEditor(active, locked) : managed ? renderProfileManager(managed, running) : ''
+  const message = profileMessage
+    ? `<p class="profile-note${profileMessage.error ? ' is-error' : ''}">${esc(profileMessage.text)}</p>`
+    : ''
+  return `
+    <div class="section-head profile-head">
+      <div>
+        <h2 class="section-title">Save profile</h2>
+        <small class="quick-hint${missing ? ' is-error' : ''}">${hint}</small>
+      </div>
+      <button type="button" class="btn sm" data-action="profile-import"${profileBusy || saveProfiles === null ? ' disabled' : ''} title="Make a new profile from a VODKA export or a ZIP of game saves">${icons.upload}<span>Import ZIP…</span></button>
+    </div>
+    <div class="profile-strip" role="radiogroup" aria-label="Save profiles">${tiles}${add}</div>
+    ${panel}${message}`
+}
+
+/** "for <profile>", shown beside the graphics settings headings. */
+function profileForLabel(): string {
+  return `for ${profileLabel(config.launch.saveProfile ?? '')}`
+}
+
+function drawSaveProfiles(): void {
+  const label = el('quick-settings-profile')
+  if (label) label.textContent = profileForLabel()
+  const host = el('save-profiles-card')
+  if (!host) return
+  const focused = document.activeElement?.id === 'profile-name'
+  host.innerHTML = renderSaveProfilesInner()
+  if (focused || profileEdit) {
+    const input = el<HTMLInputElement>('profile-name')
+    if (input) {
+      input.focus()
+      input.setSelectionRange(input.value.length, input.value.length)
+    }
+  }
+}
+
+async function refreshSaveProfiles(): Promise<void> {
+  if (!config.paths.dataDir) return
+  try {
+    saveProfiles = await invoke<SaveProfile[]>('list_save_profiles', { dataDir: config.paths.dataDir })
+    if (profileManage !== null && !saveProfiles.some(p => p.name === profileManage)) profileManage = null
+  } catch (error) {
+    saveProfiles = []
+    profileMessage = { text: String(error), error: true }
+  }
+  drawSaveProfiles()
+}
+
+/**
+ * Shows the graphics settings of the active profile right away. Unlike
+ * refreshSettings it does not wait for saves still in flight: those go to
+ * another profile's file or the launcher config, and a settings write made
+ * for another profile no longer changes what is shown (flushSettingWrites).
+ */
+async function showActiveProfileSettings(): Promise<void> {
+  if (!config.paths.dataDir) return
+  const profile = config.launch.saveProfile ?? ''
+  const request = ++settingsRequest
+  try {
+    const snapshot = await invoke<Values>('load_settings', { dataDir: config.paths.dataDir, profile })
+    if (request !== settingsRequest || profile !== (config.launch.saveProfile ?? '')) return
+    values = snapshot
+    if (tab === 'Play') updateQuickGraphics()
+    else if (tab === 'Settings') refreshSettingsViewPreservingFocus()
+  } catch (error) {
+    if (request === settingsRequest) setNotice(error, true)
+  }
+}
+
+async function selectSaveProfile(name: string): Promise<void> {
+  if (name === (config.launch.saveProfile ?? '')) return
+  // Queue the old profile's unsaved changes; each write keeps its profile.
+  void flushSettingWrites().catch(() => undefined)
+  config.launch.saveProfile = name
+  profileDeleteArmed = false
+  if (profileManage !== null) profileManage = name
+  profileMessage = {
+    text: `Next time you press Play, the game loads the saves, mods and graphics settings of ${profileLabel(name)}.`,
+    error: false,
+  }
+  drawSaveProfiles()
+  await Promise.all([showActiveProfileSettings(), saveConfig(`Save profile: ${profileLabel(name)}`)])
+}
+
+/** Runs a change to profile `profileManage`, then lists the profiles again. */
+async function changeManagedProfile(work: (name: string, dataDir: string) => Promise<unknown>, done?: string): Promise<void> {
+  if (profileManage === null) return
+  profileBusy = true
+  drawSaveProfiles()
+  try {
+    await work(profileManage, config.paths.dataDir)
+    profileMessage = done ? { text: done, error: false } : null
+  } catch (error) {
+    profileMessage = { text: String(error), error: true }
+  } finally {
+    profileBusy = false
+    await refreshSaveProfiles()
+  }
+}
+
+async function setProfileLook(change: { icon?: string; color?: string }): Promise<void> {
+  const p = saveProfiles?.find(x => x.name === profileManage)
+  if (!p) return
+  const icon = change.icon ?? p.icon
+  const color = change.color ?? profileColor(p)
+  await changeManagedProfile(async (name, dataDir) => {
+    await invoke('set_save_profile_look', { dataDir, name, icon, color })
+    // Picking a built-in icon replaces the player's own picture.
+    if (change.icon !== undefined && p.picture) await invoke('set_save_profile_picture', { dataDir, name, path: null })
+  })
+}
+
+/** Writes the managed profile to a ZIP file the player picks. */
+async function exportManagedProfile(kind: 'saves' | 'full'): Promise<void> {
+  if (profileManage === null) return
+  const name = profileManage
+  const label = profileLabel(name)
+  const path = await save({
+    title: kind === 'saves' ? `Export the saves of ${label}` : `Export ${label} as a full VODKA profile`,
+    defaultPath: `${label} ${kind === 'saves' ? 'saves' : 'profile'}.zip`,
+    filters: [{ name: 'ZIP file', extensions: ['zip'] }],
+  })
+  if (!path) return
+  profileBusy = true
+  profileMessage = { text: 'Exporting…', error: false }
+  drawSaveProfiles()
+  try {
+    const text = await invoke<string>('export_save_profile', {
+      dataDir: config.paths.dataDir,
+      name,
+      kind,
+      withMods: kind === 'full' && profileExportMods,
+      path,
+    })
+    profileMessage = { text, error: false }
+  } catch (error) {
+    profileMessage = { text: String(error), error: true }
+  } finally {
+    profileBusy = false
+    drawSaveProfiles()
+  }
+}
+
+/** Makes a new profile from a ZIP file the player picks. */
+async function importProfileZip(): Promise<void> {
+  const chosen = await open({
+    title: 'Import saves or a VODKA profile',
+    multiple: false,
+    directory: false,
+    filters: [{ name: 'ZIP file', extensions: ['zip'] }],
+  })
+  if (typeof chosen !== 'string') return
+  profileBusy = true
+  profileEdit = null
+  profileMessage = { text: 'Importing…', error: false }
+  drawSaveProfiles()
+  try {
+    const imported = await invoke<{ name: string; message: string }>('import_save_profile', {
+      dataDir: config.paths.dataDir,
+      path: chosen,
+    })
+    await refreshSaveProfiles()
+    profileManage = imported.name
+    profileDeleteArmed = false
+    profileMessage = { text: `${imported.message} Click its card to play it.`, error: false }
+  } catch (error) {
+    profileMessage = { text: String(error), error: true }
+  } finally {
+    profileBusy = false
+    drawSaveProfiles()
+  }
+}
+
+async function pickProfilePicture(): Promise<void> {
+  const chosen = await open({
+    title: 'Pick a picture for this profile',
+    multiple: false,
+    directory: false,
+    filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }],
+  })
+  if (typeof chosen !== 'string') return
+  await changeManagedProfile((name, dataDir) => invoke('set_save_profile_picture', { dataDir, name, path: chosen }))
+}
+
+async function commitProfileEdit(): Promise<void> {
+  if (!profileEdit) return
+  const input = el<HTMLInputElement>('profile-name')
+  if (input) profileEdit.value = input.value
+  const dataDir = config.paths.dataDir
+  const active = config.launch.saveProfile ?? ''
+  const target = profileEdit.target
+  profileBusy = true
+  drawSaveProfiles()
+  try {
+    let name: string
+    if (profileEdit.mode === 'rename') {
+      name = await invoke<string>('rename_save_profile', { dataDir, from: target, to: profileEdit.value })
+      profileMessage = { text: `Renamed ${target} to ${name}.`, error: false }
+      if (target === active) {
+        config.launch.saveProfile = name
+        await saveConfig(`Save profile: ${name}`)
+      }
+    } else {
+      const copyFrom = profileEdit.mode === 'duplicate' ? target : null
+      await flushSettingWrites().catch(() => undefined)
+      name = await invoke<string>('create_save_profile', { dataDir, name: profileEdit.value, copyFrom, settingsFrom: active })
+      profileMessage = {
+        text:
+          copyFrom !== null
+            ? `Made ${name} with a copy of ${profileLabel(copyFrom)}'s saves, picture and mods. It is now the active profile.`
+            : `Made ${name}. The game starts it with no saves. It is now the active profile.`,
+        error: false,
+      }
+      config.launch.saveProfile = name
+      await saveConfig(`Save profile: ${name}`)
+    }
+    profileEdit = null
+    profileManage = name
+    await refreshSaveProfiles()
+    await showActiveProfileSettings()
+  } catch (error) {
+    if (profileEdit) profileEdit.error = String(error)
+  } finally {
+    profileBusy = false
+    drawSaveProfiles()
+  }
+}
+
+async function deleteManagedProfile(): Promise<void> {
+  const name = profileManage
+  if (!name) return
+  const wasActive = name === (config.launch.saveProfile ?? '')
+  profileBusy = true
+  drawSaveProfiles()
+  try {
+    const text = await invoke<string>('delete_save_profile', { dataDir: config.paths.dataDir, name })
+    profileMessage = { text: wasActive ? `${text}. Switched to Default.` : `${text}.`, error: false }
+    profileManage = null
+    if (wasActive) {
+      config.launch.saveProfile = ''
+      await saveConfig('Save profile: Default')
+    }
+    await refreshSaveProfiles()
+    if (wasActive) await showActiveProfileSettings()
+  } catch (error) {
+    profileMessage = { text: String(error), error: true }
+  } finally {
+    profileDeleteArmed = false
+    profileBusy = false
+    drawSaveProfiles()
+  }
 }
 
 /* ============================================================================
@@ -2896,7 +3425,7 @@ async function refreshSettings(report = false): Promise<void> {
   if (savingCount > 0 || Object.keys(pendingSettingWrites).length > 0 || !config.paths.dataDir) return
   const request = ++settingsRequest
   try {
-    const snapshot = await invoke<Values>('load_settings', { dataDir: config.paths.dataDir })
+    const snapshot = await invoke<Values>('load_settings', { dataDir: config.paths.dataDir, profile: config.launch.saveProfile ?? '' })
     if (request !== settingsRequest) return
     const changed = JSON.stringify(snapshot) !== JSON.stringify(values)
     values = snapshot
@@ -2927,6 +3456,8 @@ async function changePath(key: keyof Paths | 'mfgUnlocker', value: string): Prom
       settingsRequest++
       values = {}
       await refreshSettings()
+      saveProfiles = null
+      void refreshSaveProfiles()
       if (previous) {
         setNotice(`Data folder changed. Existing saves in "${previous}" were not moved — use PC Setup → Import Saves if you want to copy them here.`)
       }
@@ -3285,6 +3816,16 @@ let setupLoading = false
 let setupBusy: string | null = null
 let setupResults: Record<string, string> = {}
 let saveSources: SaveSource[] | null = null
+/* Save profiles (Play screen) */
+let saveProfiles: SaveProfile[] | null = null
+let profileEdit: { mode: 'new' | 'duplicate' | 'rename'; target: string; value: string; error?: string } | null = null
+/** The profile whose manage panel is open (empty: Default), or null. */
+let profileManage: string | null = null
+let profileDeleteArmed = false
+let profileBusy = false
+/** Whether a full export takes the profile's own mods. */
+let profileExportMods = false
+let profileMessage: { text: string; error: boolean } | null = null
 let savesExtra: string | null = null
 
 /** Mirrors `pcsetup::recommended_preset` (Rust): console and texture detail by VRAM. */
@@ -3422,8 +3963,12 @@ function renderSaves(): string {
                 ${setupResults['saves:' + src.dataDir] ? `<p class="runtime-files-note">${esc(setupResults['saves:' + src.dataDir])}</p>` : ''}
               </div>
               <div class="runtime-actions">
-                <button type="button" class="btn sm primary" data-action="saves-import" data-source="${esc(src.dataDir)}"${setupBusy ? ' disabled' : ''}>
-                  ${icons.download}<span>Import saves</span>
+                <button type="button" class="btn sm primary" data-action="saves-import" data-source="${esc(src.dataDir)}"${setupBusy ? ' disabled' : ''}
+                  title="Into the save profile picked on the Play screen (${esc(profileLabel(config.launch.saveProfile ?? ''))})">
+                  ${icons.download}<span>Import into ${esc(profileLabel(config.launch.saveProfile ?? ''))}</span>
+                </button>
+                <button type="button" class="btn sm" data-action="saves-import-new" data-source="${esc(src.dataDir)}"${setupBusy ? ' disabled' : ''}>
+                  <span>Import as new profile</span>
                 </button>
               </div>
             </article>`
@@ -3436,7 +3981,7 @@ function renderSaves(): string {
         <div class="runtimes-summary-top">
           <span class="card-title">Coming from LarpCity?</span>
         </div>
-        <div class="runtimes-dir"><span class="runtimes-dir-text">Bring your story saves over. Your current VODKA saves are backed up first, never deleted.</span></div>
+        <div class="runtimes-dir"><span class="runtimes-dir-text">Bring your story saves over, into the current save profile or a new one. Saves already in that profile are backed up first, never deleted.</span></div>
       </div>
       <div class="runtimes-top-actions">
         <button type="button" class="btn sm" data-action="saves-browse">${icons.folder}<span>Pick folder</span></button>
@@ -3485,6 +4030,7 @@ function selectTab(next: Tab, focus = false): void {
     const canvas = el('canvas')
     if (canvas) canvas.scrollTop = 0
     if (tab === 'Settings' || tab === 'Play') void refreshSettings()
+    if (tab === 'Play') void refreshSaveProfiles()
     if (tab === 'Runtimes' && !runtimeBusy) void refreshRuntimes()
     if (tab === 'Setup') void refreshSetup()
   }
@@ -3497,6 +4043,74 @@ function selectTab(next: Tab, focus = false): void {
 
 async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<void> {
   switch (name) {
+    case 'profile-new':
+    case 'profile-duplicate':
+    case 'profile-rename': {
+      const target = name === 'profile-new' ? '' : profileManage ?? config.launch.saveProfile ?? ''
+      const mode = name === 'profile-new' ? 'new' : name === 'profile-duplicate' ? 'duplicate' : 'rename'
+      const value =
+        mode === 'rename'
+          ? target
+          : mode === 'duplicate'
+            ? await invoke<string>('free_save_profile_name', { dataDir: config.paths.dataDir, base: `${profileLabel(target)} copy` })
+            : ''
+      profileEdit = { mode, target, value }
+      profileDeleteArmed = false
+      profileMessage = null
+      drawSaveProfiles()
+      break
+    }
+    case 'profile-cancel':
+      profileEdit = null
+      profileDeleteArmed = false
+      drawSaveProfiles()
+      break
+    case 'profile-commit':
+      await commitProfileEdit()
+      break
+    case 'profile-close-manage':
+      profileManage = null
+      profileDeleteArmed = false
+      drawSaveProfiles()
+      break
+    case 'profile-picture':
+      await pickProfilePicture()
+      break
+    case 'profile-picture-clear':
+      await changeManagedProfile((target, dataDir) => invoke('set_save_profile_picture', { dataDir, name: target, path: null }))
+      break
+    case 'profile-export-saves':
+      await exportManagedProfile('saves')
+      break
+    case 'profile-export-full':
+      await exportManagedProfile('full')
+      break
+    case 'profile-import':
+      await importProfileZip()
+      break
+    case 'profile-open-mods':
+      if (profileManage !== null) {
+        try {
+          await invoke('open_save_profile_mods', { dataDir: config.paths.dataDir, name: profileManage })
+          await refreshSaveProfiles()
+        } catch (error) {
+          profileMessage = { text: String(error), error: true }
+          drawSaveProfiles()
+        }
+      }
+      break
+    case 'profile-delete':
+      if (profileDeleteArmed) {
+        await deleteManagedProfile()
+      } else if (profileManage) {
+        profileDeleteArmed = true
+        profileMessage = {
+          text: `Click again to delete ${profileManage}. Its saves, picture and mods move to the profiles-deleted folder in your data folder, so you can still get them back.`,
+          error: false,
+        }
+        drawSaveProfiles()
+      }
+      break
     case 'dismiss-notice':
       setNotice()
       break
@@ -3676,7 +4290,33 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
         setupBusy = 'saves'
         renderPane()
         try {
-          setupResults['saves:' + source] = await invoke<string>('import_saves', { source, dataDir: config.paths.dataDir })
+          setupResults['saves:' + source] = await invoke<string>('import_saves', {
+            source,
+            dataDir: config.paths.dataDir,
+            profile: config.launch.saveProfile ?? '',
+          })
+          void refreshSaveProfiles()
+        } catch (error) {
+          setupResults['saves:' + source] = String(error)
+        } finally {
+          setupBusy = null
+          renderPane()
+        }
+      }
+      break
+    }
+    case 'saves-import-new': {
+      const source = triggerBtn?.dataset.source ?? ''
+      const dataDir = config.paths.dataDir
+      if (source && dataDir) {
+        setupBusy = 'saves'
+        renderPane()
+        try {
+          const base = await invoke<string>('free_save_profile_name', { dataDir, base: 'LarpCity' })
+          const name = await invoke<string>('create_save_profile', { dataDir, name: base, copyFrom: null })
+          const text = await invoke<string>('import_saves', { source, dataDir, profile: name })
+          setupResults['saves:' + source] = `${text} Pick ${name} on the Play screen to play it.`
+          void refreshSaveProfiles()
         } catch (error) {
           setupResults['saves:' + source] = String(error)
         } finally {
@@ -3896,6 +4536,25 @@ function wireEvents(): void {
         drawSettingsTabContent()
         const canvas = el('canvas')
         if (canvas) canvas.scrollTop = 0
+      } else if (button.dataset.profilePick !== undefined) {
+        await selectSaveProfile(button.dataset.profilePick)
+      } else if (button.dataset.profileManage !== undefined) {
+        const target = button.dataset.profileManage
+        profileManage = profileManage === target ? null : target
+        profileEdit = null
+        profileDeleteArmed = false
+        profileMessage = null
+        drawSaveProfiles()
+      } else if (button.dataset.profileIcon !== undefined) {
+        await setProfileLook({ icon: button.dataset.profileIcon })
+      } else if (button.dataset.profileColor !== undefined) {
+        await setProfileLook({ color: button.dataset.profileColor })
+      } else if (button.dataset.profileShared !== undefined) {
+        const shared = button.dataset.profileShared === '1'
+        await changeManagedProfile(
+          (target, dataDir) => invoke('set_save_profile_shared_mods', { dataDir, name: target, shared }),
+          shared ? 'Shared mods load for this profile too.' : "Only this profile's own mods load now.",
+        )
       } else if (button.dataset.action) {
         await runAction(button.dataset.action, button)
       } else if (button.dataset.pick) {
@@ -3951,7 +4610,11 @@ function wireEvents(): void {
 
   app.addEventListener('change', event => {
     const target = event.target as HTMLInputElement | HTMLSelectElement
-    if (target.dataset.path) {
+    if (target.dataset.profileExportMods !== undefined && target instanceof HTMLInputElement) {
+      profileExportMods = target.checked
+    } else if (target.dataset.saveProfile !== undefined && target instanceof HTMLSelectElement) {
+      void selectSaveProfile(target.value)
+    } else if (target.dataset.path) {
       void changePath(target.dataset.path as keyof Paths | 'mfgUnlocker', target.value.trim())
     } else if (target.dataset.setting) {
       saveTitleSetting(target.dataset.setting, target.value)
@@ -4095,6 +4758,20 @@ function wireEvents(): void {
         const token = domKeyToToken(event)
         if (token) commitCapturedKey(token)
         return
+      }
+      const typing = event.target as HTMLElement | null
+      if (typing?.dataset?.profileName !== undefined && profileEdit) {
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          void commitProfileEdit()
+          return
+        }
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          profileEdit = null
+          drawSaveProfiles()
+          return
+        }
       }
       if (event.key === 'Escape' && paletteOpen) {
         event.preventDefault()
@@ -4394,8 +5071,12 @@ async function main(): Promise<void> {
         } else {
           setNotice(process.message, process.failed)
         }
-        if (process.kind === 'play') void refreshSettings()
+        if (process.kind === 'play') {
+          void refreshSettings()
+          void refreshSaveProfiles()
+        }
       }
+      if (process.active !== wasActive) drawSaveProfiles()
       updateChrome()
     }),
     listen<LogLine[]>('process-log', ({ payload }) => {
@@ -4446,6 +5127,7 @@ async function main(): Promise<void> {
 
   void refreshReady()
   void refreshSettings()
+  void refreshSaveProfiles()
   void refreshBindings()
   if (config.paths.larpExe) {
     void refreshRuntimes(false)

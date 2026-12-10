@@ -64,9 +64,23 @@ FSR is also available for both upscaler and frame generator (`frame_generator = 
 
 The launcher's **PC Setup** page (opened once on first start) checks the usual causes of crashes and low frame rates: pagefile, NVIDIA shader cache profile, which GPU runs `vodka.exe` on PCs with two GPUs, hardware-accelerated GPU scheduling, driver version, game files, controller remappers, overlays, RAM and disk space, plus settings for your card's VRAM. **Apply all recommended** fixes them in one go (pagefile and GPU scheduling ask for administrator approval and a restart). Coming from LarpCity? The same page finds your LarpCity saves and imports them, backing up VODKA's own saves first.
 
+### Save profiles
+
+Pick a **Save profile** on the Play screen to keep separate sets of story saves, for example a clean playthrough and a modded one. Each profile is a card; click one to make it active, or **New profile** to add one. The **⋯** button on a card opens its options:
+
+- **Picture**: a built-in icon (palm tree, sunset, sports car, speedboat, cash, badge, money bag, flamingo, skull, controller) and color, or your own PNG, JPEG, WebP or GIF image (up to 4 MB; a copy is kept with the profile).
+- **Graphics settings**: every profile has its own `settings.ini`, so the Quick settings and the Settings page (and the in-game F10 overlay) change only the active profile. A new profile starts with a copy of the active profile's settings; a profile made before this keeps using the default profile's settings until its first change. Console profile and resolution are launcher options and stay the same for every profile.
+- **Mods**: every profile has its own `mods` folder (**Open mods folder**). **Also load the shared mods** decides whether the `mods` folder beside `vodka.exe` loads too; turn it off for an unmodded playthrough. A mod in the profile's folder replaces a shared mod with the same file name.
+- **In-game options**: the game's own options menu (brightness, HDR, audio, controls and the rest it keeps in persistent local storage) is per profile too. A new profile starts with a copy of the active profile's; a profile made before this starts from the default profile's on its first run.
+- **Duplicate** copies the saves, graphics settings, in-game options, picture and mods into a new profile; **Rename** and **Delete** work on named profiles. Delete moves a profile to `profiles-deleted` in your data folder instead of erasing it.
+- **Export to ZIP** (in a profile's ⋯ panel): **Export saves** is the standard export, just the story saves laid out as the game's `saves` folder. **Export full VODKA profile** also takes the graphics settings, in-game options and picture, and the profile's own mods if you tick the box.
+- **Import ZIP** (beside the Save profile heading) makes a new profile from either kind of export, or from a ZIP of saves you made yourself. It never overwrites a profile, skips files that would land outside the profile folder, and says when a ZIP brings mods with it: only use mods from people you trust.
+
+The default profile is your usual `7952987A\saves` folder in the data folder, and keeps its picture and mods in `7952987A\default-profile`. Named profiles live in `7952987A\profiles\<name>` (`saves`, `settings.ini`, `storage`, `mods`, `profile.json`, `picture.*`). The shader cache is shared by all profiles: it does not depend on the saves or settings, so switching profiles never recompiles shaders. Updates only replace VODKA's own files beside `vodka.exe` and never touch the data folder or either `mods` folder, so profiles, saves and mods carry over. From the command line, set `LARP_SAVE_PROFILE=<name>`; its folder is made on the first save.
+
 ### Mods
 
-`.dll` and `.asi` mods in a `mods` folder beside `vodka.exe` load before the game starts (ported from LarpCity). `.asi` files beside ViceHook (`vicehook.dll`) are left to it. `LARP_MODS_DIR` adds another folder, `LARP_NO_MODS=1` turns loading off. Mods run with full access to your PC: only use ones you trust.
+`.dll` and `.asi` mods in a `mods` folder beside `vodka.exe` load before the game starts (ported from LarpCity). `.asi` files beside ViceHook (`vicehook.dll`) are left to it. `LARP_MODS_DIR` adds another folder, `LARP_NO_MODS=1` turns loading off. The launcher also passes the save profile's own folder (`LARP_PROFILE_MODS_DIR`, loaded first) and `LARP_SHARED_MODS=0` when the profile skips the shared mods. Mods run with full access to your PC: only use ones you trust.
 
 ### Ultrawide (built-in VI-Ultrawide)
 

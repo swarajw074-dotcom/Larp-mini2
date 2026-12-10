@@ -66,7 +66,21 @@ pub fn run(
     let manifest =
         std::fs::read_to_string(title_dir.join("MicrosoftGame.config")).unwrap_or_default();
     let title = larp_hle::runtime::Title::from_manifest(&manifest);
-    let storage = cfg.data_subdir(&format!("{:08X}/storage", title.id))?;
+    // A save profile from the launcher keeps its saves, settings and storage
+    // (the title's own options) apart from the default ones; a name that
+    // cannot be a folder stops the run rather than silently using (and
+    // overwriting) the default ones.
+    let save_profile = std::env::var("LARP_SAVE_PROFILE").unwrap_or_default();
+    let save_profile = save_profile.trim().to_owned();
+    if !save_profile.is_empty() && !larp_hle::runtime::valid_save_profile(&save_profile) {
+        anyhow::bail!("LARP_SAVE_PROFILE {save_profile:?} is not a valid save profile name");
+    }
+    let data = cfg.data_subdir(&format!("{:08X}", title.id))?;
+    let title = larp_hle::runtime::Title { data, save_profile, ..title };
+    // A profile without its own settings or storage yet starts from the
+    // default profile's, before its storage folder is made below.
+    title.seed_profile();
+    let storage = cfg.data_subdir(&larp_hle::runtime::Title::profile_storage(title.id, &title.save_profile))?;
     println!(
         "title          {:08X}, storage {} ({} MB)",
         title.id,
@@ -77,7 +91,9 @@ pub fn run(
     larp_hle::modules::files::mount_at('G', title_dir);
     let temp = cfg.data_subdir(&format!("{:08X}/temp", title.id))?;
     larp_hle::modules::files::mount_at('T', &temp);
-    larp_hle::runtime::set_title(larp_hle::runtime::Title { storage, ..title });
+    let title = larp_hle::runtime::Title { storage, ..title };
+    println!("saves          {}", title.saves().display());
+    larp_hle::runtime::set_title(title);
     larp_hle::console::set(match console {
         Console::SeriesX => larp_hle::console::Console::SeriesX,
         Console::SeriesS => larp_hle::console::Console::SeriesS,

@@ -44,6 +44,8 @@ export interface LaunchOptions {
   dstorageCacheGb: number | null
   useMfgUnlocker: boolean
   mfgUnlocker: string
+  /** Save profile the game uses; empty for the default one. */
+  saveProfile: string
 }
 
 export interface Theme {
@@ -193,4 +195,20 @@ export interface SaveSource {
   label: string
   slots: number
   newest: number
+}
+
+/** A save profile (`list_save_profiles`); an empty name is the default one. */
+export interface SaveProfile {
+  name: string
+  slots: number
+  newest: number
+  /** Built-in icon and color ids; empty for the defaults. */
+  icon: string
+  color: string
+  /** The player's own picture as a `data:` URL. */
+  picture: string | null
+  /** Whether the shared mods load as well as the profile's own. */
+  sharedMods: boolean
+  /** Mods in the profile's own folder. */
+  mods: number
 }
