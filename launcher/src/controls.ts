@@ -145,6 +145,12 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'noLetterbox',
+    label: 'Remove Letterboxing',
+    description: 'Removes the black cinematic bars at the top and bottom in cutscenes and the idle camera. The game already renders the whole picture; this lets it fill the screen. Works with or without Ultrawide.',
+    control: 'toggle',
+  },
+  {
     key: 'allowTearing',
     label: 'Allow Tearing (VRR / Low Latency)',
     description: 'Uses DXGI tearing presents for lowest latency and G-SYNC/FreeSync. Turn Off if you see a horizontal tear line on non-VRR or hybrid laptop displays.',
@@ -417,6 +423,7 @@ export const graphicsTabFields: string[] = [
   'hdr',
   'resolution',
   'ultrawide',
+  'noLetterbox',
   'allowTearing',
   'vsync',
   'frame_rate',

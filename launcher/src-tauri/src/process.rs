@@ -256,6 +256,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_HIDE_PIPELINE_BANNER",
     "LARP_GAME_LANGUAGE",
     "LARP_ULTRAWIDE",
+    "LARP_NO_LETTERBOX",
     "LARP_NO_TEARING",
     "LARP_VSYNC",
     "LARP_ASYNC_COMPUTE",
@@ -463,6 +464,9 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     }
     if !launch.game_language.is_empty() && launch.game_language != "auto" {
         child.env("LARP_GAME_LANGUAGE", &launch.game_language);
+    }
+    if launch.no_letterbox {
+        child.env("LARP_NO_LETTERBOX", "1");
     }
     if !launch.allow_tearing {
         child.env("LARP_NO_TEARING", "1");

@@ -3334,9 +3334,18 @@ impl State {
         if !self.pending_replay {
             crate::draw::viewports(list, viewports);
         }
+        // A letterbox scissor set before its viewport: widened now, against the viewport it is for.
+        if let Some(widened) = unletterbox(&self.viewports, &self.scissors) {
+            self.scissors = widened;
+            if !self.pending_replay {
+                crate::draw::scissors(list, &self.scissors);
+            }
+        }
     }
 
     pub(crate) fn set_scissors(&mut self, list: &HostList, rects: &[RECT]) {
+        let widened = unletterbox(&self.viewports, rects);
+        let rects = widened.as_deref().unwrap_or(rects);
         if !self.pending_replay && rects_eq(&self.scissors, rects) {
             return;
         }
@@ -8601,6 +8610,69 @@ pub(crate) fn viewports(list: &HostList, viewports: &[D3D12_VIEWPORT]) {
 pub(crate) fn scissors(list: &HostList, rects: &[RECT]) {
     // SAFETY: an open list.
     unsafe { list.list.RSSetScissorRects(rects) };
+}
+
+/// `LARP_NO_LETTERBOX=1` (the launcher's "Remove letterboxing"): the title's cinematic bars
+/// (cutscenes, the idle camera) come in four layers, all undone here:
+/// - a scissor rectangle: every pass of the frame keeps the full-screen viewport and a scissor
+///   inset by the same rows at the top and the bottom (in a 1.0.2.1 capture: `[0 24 1280 696]`
+///   on a 1280x720 render, `[0 64 2560 1376]` on the 2560x1440 composite), widened by
+///   [`unletterbox`];
+/// - three drawn passes, skipped by their shaders ([`LETTERBOX_SHADERS`], through
+///   `crate::pipeline`'s skip list): the bars into DLSS's upscaled picture, the black quad over
+///   the composite, and the rectangles on the UI plane.
+///
+/// The camera covers the whole viewport, so drawing the whole of it shows the scene that is
+/// already there, not stretched. Not undone: the intro's title cards, a movie whose frames carry
+/// the bars themselves.
+pub(crate) fn no_letterbox() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LARP_NO_LETTERBOX").is_ok_and(|v| v.trim() == "1");
+        if on {
+            tracing::info!("letterbox: cinematic bars removed (LARP_NO_LETTERBOX=1)");
+        }
+        on
+    })
+}
+
+/// The pixel shaders that draw the cinematic bars in 1.0.2.1 (found by capture on the idle
+/// camera): `813a7ead7f09ebd7` paints them into the 2560x1440 upscaled picture (against the
+/// 1280x720 depth, so only its top-left quarter lands), `edc1cad8ffb79bc9` is the black quad
+/// over the composite, `1092022f53279ee7` the rectangles on the 3840x2160 UI plane.
+pub(crate) const LETTERBOX_SHADERS: [&str; 3] = ["813a7ead7f09ebd7", "edc1cad8ffb79bc9", "1092022f53279ee7"];
+
+/// The scissors to set in place of `rects` when [`no_letterbox`] is on and any of them is a
+/// letterbox of its viewport: the viewport's full width, at its top-left corner, cut by the same
+/// rows (at most a sixth of its height) at the top and the bottom. Such a rectangle becomes the
+/// whole viewport; any other is kept. `None` when nothing changes.
+fn unletterbox(viewports: &[D3D12_VIEWPORT], rects: &[RECT]) -> Option<Vec<RECT>> {
+    if !no_letterbox() || rects.is_empty() {
+        return None;
+    }
+    let mut out = rects.to_vec();
+    let mut changed = false;
+    for (i, r) in out.iter_mut().enumerate() {
+        let Some(vp) = viewports.get(i).or(viewports.first()) else { continue };
+        let whole = |v: f32| v.fract() == 0.0 && v >= 0.0 && v < 32768.0;
+        if !(whole(vp.TopLeftX) && whole(vp.TopLeftY) && whole(vp.Width) && whole(vp.Height)) {
+            continue;
+        }
+        let (x, y, w, h) = (vp.TopLeftX as i32, vp.TopLeftY as i32, vp.Width as i32, vp.Height as i32);
+        let (inset_top, inset_bottom) = (r.top - y, (y + h) - r.bottom);
+        // At least 3 rows: a pass inset by a row or two is the title's own edge handling, not the
+        // bars. No bigger floor: the bars slide in from 0 (the intro grows them row by row to 24 of
+        // 720, 64 of 1440), and every step of that slide is a scissor of this shape.
+        if r.left == x && r.right == x + w && inset_top >= 3 && inset_top == inset_bottom && inset_top * 6 <= h {
+            static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                tracing::info!(width = w, height = h, rows = inset_top, "letterbox: a cinematic scissor widened to the whole viewport");
+            }
+            *r = RECT { left: x, top: y, right: x + w, bottom: y + h };
+            changed = true;
+        }
+    }
+    changed.then_some(out)
 }
 
 pub(crate) fn blend_factor(list: &HostList, factor: Option<&[f32; 4]>) {
