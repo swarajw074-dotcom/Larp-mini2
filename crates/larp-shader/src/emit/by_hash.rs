@@ -87,6 +87,22 @@ pub fn code_key(bytes: &[u8]) -> u64 {
     })
 }
 
+/// Thread-group shared memory overrides for the full-resolution reflection shaders.
+const LDS_BYTES: &[(usize, u64, u32)] = include!("by_hash/lds_bytes.rs");
+
+fn lds_rule(code: &[u8]) -> Option<u32> {
+    let len = code.len();
+    if !LDS_BYTES.iter().any(|entry| entry.0 == len) {
+        return None;
+    }
+    let fnv = code_key(code);
+    LDS_BYTES.iter().find(|entry| entry.0 == len && entry.1 == fnv).map(|entry| entry.2)
+}
+
+pub(super) fn lds_bytes(code: &[u8], cs: &crate::native::ComputeIo) -> u32 {
+    lds_rule(code).unwrap_or_else(|| cs.lds_bytes())
+}
+
 /// What is overridden for one program. The default overrides nothing.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Rules {
@@ -515,6 +531,11 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
         f.usize(*to);
         f.list(words, |f, &w| f.u32(w));
         f.bool(*every_host);
+        any = true;
+    }
+    if let Some(bytes) = program.as_ref().and_then(|p| lds_rule(&p.code)) {
+        f.u64(10);
+        f.u32(bytes);
         any = true;
     }
     // [`TABLE`], by the code's key

@@ -4373,7 +4373,10 @@ void comp_main()
                     }
                     _17705 = _18925;
                 }
-                uint4 _17706 = WaveActiveBallot(_17684);
+                // Not a second ballot: the lanes here are those of _17685's, taken before the branch. A ballot standing
+                // here is one dxc may copy into both arms of that branch (-O3 does at the next reservation, below),
+                // where neither arm has all the lanes.
+                uint4 _17706 = _17685;
                 uint _17707 = _17706.x;
                 uint _17709 = WaveReadLaneAt(_17705, firstbitlow(_17707));
                 uint _17718 = _17709 + countbits(_17707 & ((WaveGetLaneIndex() >= 32u) ? 4294967295u : ((1u << (WaveGetLaneIndex() & 31u)) - 1u)));
@@ -4420,7 +4423,11 @@ void comp_main()
                             }
                             _17768 = _18924;
                         }
-                        uint4 _17769 = WaveActiveBallot(_17749);
+                        // Not a second ballot: the lanes here are those of _17750's, taken before the branch. dxc -O3 copies a
+                        // ballot standing here into both arms of that branch; the arm without the first lane then counts one
+                        // lane too few, the second lane's entry takes the first lane's slot, and the last slot the wave
+                        // reserved keeps an older frame's entry (upstream #3958).
+                        uint4 _17769 = _17750;
                         if (!_17723)
                         {
                             uint _17780 = min(asuint(asfloat(_54.Load<uint>((min((((_108 + 416u) >> 5u) << 2u), 2147483584u) >> 2u) * 4 + 0))), 999999u);
