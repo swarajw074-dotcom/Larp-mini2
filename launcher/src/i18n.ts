@@ -1,4 +1,5 @@
 import { extraLocales, zhCNExtra } from './locales/extra'
+import { ko } from './locales/ko'
 import { zhCN } from './locales/zh-CN'
 import type { Language } from './types'
 
@@ -36,6 +37,9 @@ function lookup(source: string): string {
   if (language === 'en') return source
   if (language === 'zh-CN') {
     return Object.hasOwn(ZH_CN_MERGED, source) ? ZH_CN_MERGED[source] : source
+  }
+  if (language === 'ko') {
+    return Object.hasOwn(ko, source) ? ko[source] : source
   }
   const table = extraLocales[language]
   return table && Object.hasOwn(table, source) ? table[source] : source
