@@ -797,7 +797,16 @@ impl Hub {
         // Native Windows HID PlayStation fallback (USB + Bluetooth, zero SDL3 required):
         // if SDL3 didn't already open a PlayStation pad, merge native HID DualSense/DS4 input.
         let sdl_has_ps = ps_slots.iter().any(|&p| p);
-        let hid_ps_pad = if sdl_has_ps || playstation::mode() == playstation::Mode::Off {
+        // Auto (the default) reads HID only while the host lists no pad, as `LARP_DUALSENSE` says: a remapper
+        // (DS4Windows, Steam Input) shows the same DualSense as an Xbox pad, and reading both doubled every press and
+        // fought its layout (#309). `LARP_DUALSENSE=1` still reads both.
+        let skip_hid = sdl_has_ps
+            || match playstation::mode() {
+                playstation::Mode::Off => true,
+                playstation::Mode::Auto => pads.iter().any(Option::is_some),
+                playstation::Mode::Both => false,
+            };
+        let hid_ps_pad = if skip_hid {
             PS_IDS.lock().unwrap_or_else(|e| e.into_inner()).clear();
             None
         } else {
