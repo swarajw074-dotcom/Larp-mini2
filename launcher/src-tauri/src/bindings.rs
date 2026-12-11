@@ -73,6 +73,10 @@ pub struct BindingsPayload {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Bindings {
+    /// `Enabled` master switch. Users set `Enabled = 0` to turn VODKA's mouse
+    /// and keyboard off (e.g. for TrueKeys or another input mod); the
+    /// Keybinds tab has no control for it, so it must survive load -> save.
+    pub enabled: bool,
     pub sensitivity: f32,
     pub native_aim: bool,
     pub aim_sensitivity: f32,
@@ -135,6 +139,7 @@ impl Default for Bindings {
             );
         }
         Self {
+            enabled: true,
             sensitivity: 0.135,
             native_aim: true,
             aim_sensitivity: 0.0015,
@@ -281,6 +286,7 @@ fn canonical_action(name: &str) -> Option<&'static str> {
 pub fn parse(text: &str) -> Result<Bindings> {
     let defaults = Bindings::default();
     let mut b = Bindings {
+        enabled: defaults.enabled,
         sensitivity: 0.135,
         native_aim: true,
         aim_sensitivity: 0.0015,
@@ -310,7 +316,8 @@ pub fn parse(text: &str) -> Result<Bindings> {
         let key = lhs.trim();
         let val = rhs.trim();
         if key.eq_ignore_ascii_case("Enabled") {
-            let _ = parse_flag(val);
+            b.enabled = parse_flag(val)
+                .with_context(|| format!("bindings.ini line {line_no}: invalid Enabled"))?;
             continue;
         }
         if key.eq_ignore_ascii_case("Sensitivity") {
@@ -464,6 +471,8 @@ pub fn format_ini(b: &Bindings) -> String {
     out.push_str("# A-Z, 0-9, named keys (CapsLock, Shift, Ctrl, Alt, Mouse1..5, WheelUp/WheelDown, F1..F12,\n");
     out.push_str("# Num0..Num9, Arrows), or Windows virtual key codes such as 0xA2.\n");
     out.push_str("# Live hotkeys: F5 = on-foot mode, F6 = cursor lock, F7 = first-person, F8 = auto-center, [/] = AimSensitivity\n");
+    out.push_str("# Enabled = 0 turns VODKA's mouse and keyboard off (e.g. to use TrueKeys or another input mod).\n");
+    out.push_str(&format!("Enabled = {}\n", u8::from(b.enabled)));
     out.push_str(&format!("Sensitivity = {}\n", b.sensitivity));
     out.push_str(&format!("NativeAim = {}\n", u8::from(b.native_aim)));
     out.push_str(&format!("AimSensitivity = {}\n", b.aim_sensitivity));
@@ -559,6 +568,36 @@ pub fn save(path: &Path, bindings: Bindings) -> Result<BindingsPayload> {
     })
 }
 
+/// Lenient read of the `Enabled` switch (last valid line wins, like `parse`),
+/// so a reset keeps it even when the rest of the file no longer parses.
+fn scan_enabled(text: &str) -> Option<bool> {
+    text.lines().rev().find_map(|raw| {
+        let (key, val) = raw.split('#').next().unwrap_or("").split_once('=')?;
+        if key.trim().eq_ignore_ascii_case("Enabled") {
+            parse_flag(val)
+        } else {
+            None
+        }
+    })
+}
+
+/// Restores the default keybinds but keeps the on-disk `Enabled` switch: the
+/// Keybinds tab neither shows nor owns it, so a reset must not silently turn
+/// VODKA's mouse and keyboard back on for TrueKeys / input-mod users.
+pub fn reset(path: &Path) -> Result<BindingsPayload> {
+    let enabled = fs::read_to_string(path)
+        .ok()
+        .and_then(|text| scan_enabled(&text))
+        .unwrap_or(true);
+    save(
+        path,
+        Bindings {
+            enabled,
+            ..Bindings::default()
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -574,8 +613,56 @@ mod tests {
         assert!(text.contains("WheelWeaponSwitch = 1"));
         assert!(text.contains("Sprint = none"));
         assert!(text.contains("A = Shift, Enter"));
+        assert!(text.contains("Enabled = 1"));
         let parsed = parse(&text).expect("default ini should parse cleanly");
         assert_eq!(parsed, def);
+    }
+
+    #[test]
+    fn enabled_off_survives_load_save_and_reset() {
+        // TrueKeys / input-mod users turn VODKA's mouse and keyboard off by
+        // hand; saving from the Keybinds tab must not turn it back on.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bindings.ini");
+        fs::write(&path, "Enabled = 0\nSensitivity = 0.2\nA = Enter\n").unwrap();
+
+        let loaded = load(&path).unwrap();
+        assert!(!loaded.bindings.enabled);
+
+        // Simulate a Keybinds tab edit (the frontend sends the loaded object back).
+        let mut edited = loaded.bindings;
+        edited.keys.insert("B".to_owned(), vec!["R".to_owned()]);
+        let saved = save(&path, edited).unwrap();
+        assert!(!saved.bindings.enabled);
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\nEnabled = 0\n"), "{text}");
+        let reloaded = load(&path).unwrap().bindings;
+        assert!(!reloaded.enabled);
+        assert_eq!(reloaded.keys["A"], vec!["Enter"]);
+        assert_eq!(reloaded.keys["B"], vec!["R"]);
+
+        // The frontend payload carries the flag too.
+        let json = serde_json::to_value(&reloaded).unwrap();
+        assert_eq!(json["enabled"], serde_json::Value::Bool(false));
+
+        // Reset restores default keys but keeps the switch, even when the rest
+        // of the file is broken.
+        fs::write(&path, "Enabled = off\nA = NotAKey\n").unwrap();
+        assert!(load(&path).is_err());
+        let reset_payload = reset(&path).unwrap();
+        assert!(!reset_payload.bindings.enabled);
+        assert_eq!(reset_payload.bindings.keys, Bindings::default().keys);
+        assert!(!load(&path).unwrap().bindings.enabled);
+
+        // No file / no Enabled line keeps the default (on).
+        let fresh = dir.path().join("fresh.ini");
+        assert!(reset(&fresh).unwrap().bindings.enabled);
+        assert!(parse("A = Enter\n").unwrap().enabled);
+        assert!(parse("Enabled = maybe\n").is_err());
+        // The lenient scan follows parse's last-line-wins and skips comments.
+        assert_eq!(scan_enabled("Enabled = 0\n# Enabled = 1\n"), Some(false));
+        assert_eq!(scan_enabled("Enabled = 0\nenabled = on # x\n"), Some(true));
+        assert_eq!(scan_enabled("Enabled = maybe\n"), None);
     }
 
     #[test]
