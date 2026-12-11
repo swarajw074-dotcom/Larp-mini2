@@ -1,5 +1,6 @@
 import { extraLocales, zhCNExtra } from './locales/extra'
 import { zhCN } from './locales/zh-CN'
+import { zhTW } from './locales/zh-TW'
 import type { Language } from './types'
 
 export const LAUNCHER_LANGUAGES: readonly [Language, string][] = [
@@ -19,6 +20,10 @@ export const LAUNCHER_LANGUAGES: readonly [Language, string][] = [
 
 const SUPPORTED = new Set<string>(LAUNCHER_LANGUAGES.map(([code]) => code))
 const ZH_CN_MERGED: Record<string, string> = { ...zhCN, ...zhCNExtra }
+// zh-TW used to ship as a partial table inside extraLocales, so most of the UI
+// fell back to English. zh-TW.ts now covers the same keys as zh-CN; the
+// hand-authored entries in extra.ts stay authoritative and win here.
+const ZH_TW_MERGED: Record<string, string> = { ...zhTW, ...extraLocales['zh-TW'] }
 
 let language: Language = 'en'
 
@@ -36,6 +41,9 @@ function lookup(source: string): string {
   if (language === 'en') return source
   if (language === 'zh-CN') {
     return Object.hasOwn(ZH_CN_MERGED, source) ? ZH_CN_MERGED[source] : source
+  }
+  if (language === 'zh-TW') {
+    return Object.hasOwn(ZH_TW_MERGED, source) ? ZH_TW_MERGED[source] : source
   }
   const table = extraLocales[language]
   return table && Object.hasOwn(table, source) ? table[source] : source
