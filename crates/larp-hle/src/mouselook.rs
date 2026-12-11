@@ -122,10 +122,15 @@ static LAST_LOOK_US: AtomicU64 = AtomicU64::new(0);
 static LATCH: std::sync::Mutex<(usize, u64, u32, i32, i32)> = std::sync::Mutex::new((0, 0, 0, 0, 0));
 /// The window raw input was registered for (fallback path when dedicated raw thread is off).
 static RAW_WINDOW: AtomicUsize = AtomicUsize::new(0);
-/// True once the dedicated `HWND_MESSAGE` raw-input thread has registered mouse
+/// True while the dedicated `HWND_MESSAGE` raw-input thread has registered mouse
 /// `WM_INPUT` (`RIDEV_INPUTSINK`), decoupling mouse sampling from the title's
-/// once-per-frame `PeekMessageA` pump.
+/// once-per-frame `PeekMessageA` pump. Cleared for good if another component
+/// takes the mouse's raw input from it (see [`raw_mouse_still_ours`]).
 static RAW_THREAD_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// The raw-input thread's timer (on its own window) and period for checking it
+/// still owns the mouse's raw input.
+const RAW_OWNER_TIMER: usize = 1;
+const RAW_OWNER_CHECK_MS: u32 = 1000;
 
 thread_local! {
     /// Active `look_pull` calls on this thread: (real return, block).
@@ -467,7 +472,9 @@ unsafe extern "system" fn raw_wndproc(
 /// `RIDEV_INPUTSINK` so raw mouse reports accumulate in real time (1000 Hz+)
 /// instead of being batched behind the title's once-per-frame `PeekMessageA`
 /// pump (which caused periodic zero-delta stalls and double-delta camera jumps
-/// at locked frame rates).
+/// at locked frame rates). About once a second it checks the mouse is still
+/// registered to its window, and hands back to the game window path and exits
+/// if another component registered it later.
 fn start_raw_input_thread() {
     static STARTED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
     if !raw_thread_enabled() {
@@ -488,8 +495,8 @@ fn start_raw_input_thread() {
                     RAWINPUTDEVICE, RIDEV_INPUTSINK, RegisterRawInputDevices,
                 };
                 use windows_sys::Win32::UI::WindowsAndMessaging::{
-                    CreateWindowExW, DispatchMessageW, GetMessageW, HWND_MESSAGE, MSG,
-                    RegisterClassExW, WNDCLASSEXW,
+                    CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, HWND_MESSAGE,
+                    KillTimer, MSG, RegisterClassExW, SetTimer, WM_TIMER, WNDCLASSEXW,
                 };
                 // SAFETY: raising this lightweight I/O thread avoids mouse jitter under heavy CPU load.
                 unsafe {
@@ -556,12 +563,27 @@ fn start_raw_input_thread() {
                 }
                 RAW_THREAD_ACTIVE.store(true, Ordering::Release);
                 let _ = tx.send(Ok(()));
+                // SAFETY: a timer on our own window; its WM_TIMER comes through this loop.
+                unsafe { SetTimer(hwnd, RAW_OWNER_TIMER, RAW_OWNER_CHECK_MS, None) };
                 let mut msg: MSG = unsafe { std::mem::zeroed() };
                 // SAFETY: blocking message loop dedicated solely to our hidden raw-input window.
                 while unsafe { GetMessageW(&mut msg, hwnd, 0, 0) } > 0 {
+                    if msg.message == WM_TIMER && msg.wParam == RAW_OWNER_TIMER {
+                        if !raw_mouse_still_ours(hwnd) {
+                            break;
+                        }
+                        continue;
+                    }
                     unsafe { DispatchMessageW(&msg) };
                 }
                 RAW_THREAD_ACTIVE.store(false, Ordering::Release);
+                // SAFETY: our own timer and window, on the thread that made them. Here
+                // another component took the mouse (or GetMessageW failed); either way
+                // `window_message` now registers it on the game window as needed.
+                unsafe {
+                    KillTimer(hwnd, RAW_OWNER_TIMER);
+                    DestroyWindow(hwnd);
+                }
             });
         match spawned {
             Ok(_) => match rx.recv_timeout(std::time::Duration::from_millis(500)) {
@@ -590,6 +612,84 @@ fn start_raw_input_thread() {
             }
         }
     });
+}
+
+/// Where the process's mouse raw input (generic desktop page 1, usage 2) goes,
+/// relative to the raw-input thread's window.
+#[derive(Debug, PartialEq, Eq)]
+enum MouseOwner {
+    Ours,
+    /// Another window (its handle; 0: no target, the input follows the focus).
+    Other(usize),
+    /// No registration for the mouse at all.
+    Unregistered,
+}
+
+fn mouse_owner(devices: &[windows_sys::Win32::UI::Input::RAWINPUTDEVICE], ours: *mut std::ffi::c_void) -> MouseOwner {
+    match devices.iter().find(|d| d.usUsagePage == 0x01 && d.usUsage == 0x02) {
+        Some(d) if d.hwndTarget == ours => MouseOwner::Ours,
+        Some(d) => MouseOwner::Other(d.hwndTarget as usize),
+        None => MouseOwner::Unregistered,
+    }
+}
+
+/// The process's raw-input registrations (`None`: could not be read).
+fn registered_raw_devices() -> Option<Vec<windows_sys::Win32::UI::Input::RAWINPUTDEVICE>> {
+    use windows_sys::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER;
+    use windows_sys::Win32::UI::Input::{GetRegisteredRawInputDevices, RAWINPUTDEVICE};
+    let mut list = vec![RAWINPUTDEVICE::default(); 8];
+    for _ in 0..3 {
+        let mut count = list.len() as u32;
+        // SAFETY: `list` has room for `count` entries of the size given.
+        let got = unsafe { GetRegisteredRawInputDevices(list.as_mut_ptr(), &mut count, size_of::<RAWINPUTDEVICE>() as u32) };
+        if got != u32::MAX {
+            list.truncate(got as usize);
+            return Some(list);
+        }
+        let short = std::io::Error::last_os_error().raw_os_error() == Some(ERROR_INSUFFICIENT_BUFFER as i32);
+        if !short || count as usize <= list.len() {
+            return None;
+        }
+        list.resize(count as usize, RAWINPUTDEVICE::default());
+    }
+    None
+}
+
+fn window_class(hwnd: usize) -> String {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetClassNameW;
+    let mut buf = [0u16; 128];
+    // SAFETY: a plain query into a local buffer; a stale handle just fails (0).
+    let n = unsafe { GetClassNameW(hwnd as *mut std::ffi::c_void, buf.as_mut_ptr(), buf.len() as i32) };
+    String::from_utf16_lossy(&buf[..n.max(0) as usize])
+}
+
+/// Run about once a second on the raw-input thread: whether the mouse's raw
+/// input still goes to its window `ours`. Windows keeps one target window per
+/// device class per process and the last `RegisterRawInputDevices` wins, so a
+/// component registering the mouse after us (an injected input mod, an
+/// overlay) silently starves the thread while `RAW_THREAD_ACTIVE` would keep
+/// `window_message` from ever taking over: a dead camera. If so this clears
+/// `RAW_THREAD_ACTIVE`, says so once, and returns false so the thread exits;
+/// it does not register the mouse again (that would fight the other
+/// component). An unreadable list counts as still ours.
+fn raw_mouse_still_ours(ours: *mut std::ffi::c_void) -> bool {
+    let Some(devices) = registered_raw_devices() else { return true };
+    match mouse_owner(&devices, ours) {
+        MouseOwner::Ours => return true,
+        MouseOwner::Other(0) => tracing::warn!(
+            "mouse aiming: another component took the raw mouse input (registered without a target window); the dedicated raw-input thread stops, falling back to game window pump"
+        ),
+        MouseOwner::Other(hwnd) => tracing::warn!(
+            target_window = format_args!("{hwnd:#x}"),
+            class = %window_class(hwnd),
+            "mouse aiming: another component took the raw mouse input; the dedicated raw-input thread stops, falling back to game window pump"
+        ),
+        MouseOwner::Unregistered => tracing::warn!(
+            "mouse aiming: the raw mouse input was unregistered by another component; the dedicated raw-input thread stops, falling back to game window pump"
+        ),
+    }
+    RAW_THREAD_ACTIVE.store(false, Ordering::Release);
+    false
 }
 
 /// A window message for the look: when the dedicated raw-input thread is not
@@ -1629,7 +1729,113 @@ unsafe fn install_menus(base: usize) {
 
 #[cfg(test)]
 mod tests {
-    use super::{AtomicPair, rect_inside, share_latched};
+    use super::{AtomicPair, MouseOwner, mouse_owner, rect_inside, registered_raw_devices, share_latched, window_class};
+
+    #[test]
+    fn mouse_owner_tells_ours_from_another_window_or_none() {
+        use windows_sys::Win32::UI::Input::RAWINPUTDEVICE;
+        let dev = |usage: u16, hwnd: usize| RAWINPUTDEVICE {
+            usUsagePage: 0x01,
+            usUsage: usage,
+            dwFlags: 0,
+            hwndTarget: hwnd as *mut std::ffi::c_void,
+        };
+        let ours = 0x1230 as *mut std::ffi::c_void;
+        assert_eq!(mouse_owner(&[], ours), MouseOwner::Unregistered);
+        // Another device class (the keyboard, usage 6) elsewhere does not matter.
+        assert_eq!(mouse_owner(&[dev(0x06, 0x9990), dev(0x02, 0x1230)], ours), MouseOwner::Ours);
+        assert_eq!(mouse_owner(&[dev(0x06, 0x1230)], ours), MouseOwner::Unregistered);
+        assert_eq!(mouse_owner(&[dev(0x02, 0x4560)], ours), MouseOwner::Other(0x4560));
+        assert_eq!(mouse_owner(&[dev(0x02, 0)], ours), MouseOwner::Other(0));
+    }
+
+    /// Raw-input registration is process-wide: the live tests take turns.
+    static RAW_INPUT_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// A message-only window of a system class (destroy with `DestroyWindow`).
+    fn message_window() -> *mut std::ffi::c_void {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, HWND_MESSAGE};
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        // SAFETY: a NUL-terminated system class name; no parent but the message root.
+        let hwnd = unsafe {
+            CreateWindowExW(
+                0,
+                class.as_ptr(),
+                std::ptr::null(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                HWND_MESSAGE,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        };
+        assert!(!hwnd.is_null());
+        hwnd
+    }
+
+    /// Registers (or with `RIDEV_REMOVE` and no window, removes) the mouse.
+    fn register_mouse(hwnd: *mut std::ffi::c_void, flags: u32) -> bool {
+        use windows_sys::Win32::UI::Input::{RAWINPUTDEVICE, RegisterRawInputDevices};
+        let rid = RAWINPUTDEVICE { usUsagePage: 0x01, usUsage: 0x02, dwFlags: flags, hwndTarget: hwnd };
+        // SAFETY: one entry, for a window of this process (or none to remove).
+        unsafe { RegisterRawInputDevices(&rid, 1, size_of::<RAWINPUTDEVICE>() as u32) != 0 }
+    }
+
+    /// The real API, as the raw-input thread sees it: the last registration of
+    /// the mouse wins and the process's registration list names the new target.
+    #[test]
+    fn raw_mouse_registration_follows_the_last_window() {
+        use windows_sys::Win32::UI::Input::{RIDEV_INPUTSINK, RIDEV_REMOVE};
+        use windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow;
+        let _serial = RAW_INPUT_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let (ours, theirs) = (message_window(), message_window());
+        assert!(register_mouse(ours, RIDEV_INPUTSINK));
+        assert_eq!(mouse_owner(&registered_raw_devices().unwrap(), ours), MouseOwner::Ours);
+        assert!(register_mouse(theirs, RIDEV_INPUTSINK));
+        assert_eq!(mouse_owner(&registered_raw_devices().unwrap(), ours), MouseOwner::Other(theirs as usize));
+        assert!(window_class(theirs as usize).eq_ignore_ascii_case("static"));
+        assert!(register_mouse(std::ptr::null_mut(), RIDEV_REMOVE));
+        assert_eq!(mouse_owner(&registered_raw_devices().unwrap(), ours), MouseOwner::Unregistered);
+        // SAFETY: the windows made above, on this thread.
+        unsafe {
+            DestroyWindow(ours);
+            DestroyWindow(theirs);
+        }
+    }
+
+    /// End to end: the real `vodka-raw-mouse` thread notices a later
+    /// registration of the mouse and clears `RAW_THREAD_ACTIVE` so the game
+    /// window path can take over.
+    #[test]
+    fn raw_thread_hands_over_when_another_component_takes_the_mouse() {
+        use std::sync::atomic::Ordering;
+        use windows_sys::Win32::UI::Input::{RIDEV_INPUTSINK, RIDEV_REMOVE};
+        use windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow;
+        if !super::raw_thread_enabled() {
+            return;
+        }
+        let _serial = RAW_INPUT_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        super::start_raw_input_thread();
+        assert!(super::RAW_THREAD_ACTIVE.load(Ordering::Acquire), "raw-input thread did not start");
+        let theirs = message_window();
+        assert!(register_mouse(theirs, RIDEV_INPUTSINK));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while super::RAW_THREAD_ACTIVE.load(Ordering::Acquire) {
+            assert!(std::time::Instant::now() < deadline, "raw-input thread kept RAW_THREAD_ACTIVE");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        // It did not take the mouse back.
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        assert_eq!(mouse_owner(&registered_raw_devices().unwrap(), theirs), MouseOwner::Ours);
+        assert!(!super::RAW_THREAD_ACTIVE.load(Ordering::Acquire));
+        assert!(register_mouse(std::ptr::null_mut(), RIDEV_REMOVE));
+        // SAFETY: the window made above, on this thread.
+        unsafe { DestroyWindow(theirs) };
+    }
 
     #[test]
     fn rect_inside_clips_partially_scrolled_rows_with_slack() {
