@@ -911,15 +911,48 @@ fn read_recent_crash_tail(root: &Path, data_dir: &Path) -> String {
 }
 
 fn diagnose_exit(kind: Kind, report: &RunReport, root: &Path, data_dir: &Path) -> String {
-    if let Some(panic) = &report.panic {
-        return diagnose_panic(kind, report.exit.code(), panic);
-    }
     let mut tail = read_recent_crash_tail(root, data_dir);
     for line in &report.fault {
         tail.push('\n');
         tail.push_str(line);
     }
-    diagnose_exit_code(kind, report.exit.code(), &tail)
+    diagnose_run(kind, report.exit.code(), report.panic.as_deref(), &report.fault, &tail)
+}
+
+/// The panic VODKA printed is reported only when it is what ended the run.
+/// Some panics are caught and the run goes on (a mip worker, the audio DSP),
+/// so the first one printed can be older than a later GPU reset or pagefile
+/// failure. A panic ends the run with 101, or 0xC0000409 on a thread that
+/// cannot unwind, and leaves no crash report, device-removed or os error
+/// 1455 lines of its own.
+fn diagnose_run(
+    kind: Kind,
+    code: Option<i32>,
+    panic: Option<&str>,
+    fault: &[String],
+    crash_tail: &str,
+) -> String {
+    let panic_exit = matches!(code.map(|raw| raw as u32), Some(101 | 0xC000_0409));
+    let lower = crash_tail.to_ascii_lowercase();
+    let other_cause = !fault.is_empty()
+        || [
+            "887a0005",
+            "887a0006",
+            "887a0007",
+            "device removed",
+            "os error 1455",
+            "paging file is too small",
+            "llvm error: out of memory",
+        ]
+        .iter()
+        .any(|evidence| lower.contains(evidence));
+    if let Some(panic) = panic
+        && panic_exit
+        && !other_cause
+    {
+        return diagnose_panic(kind, code, panic);
+    }
+    diagnose_exit_code(kind, code, crash_tail)
 }
 
 /// VODKA stopped on an internal error of its own (a Rust panic). Those also
@@ -1068,6 +1101,32 @@ mod tests {
         assert!(text.contains("internal VODKA error (0x00000065)"));
         assert!(text.contains("opt.rs:4211"));
         assert!(!text.contains("VRAM"));
+    }
+
+    #[test]
+    fn a_caught_panic_does_not_hide_what_ended_the_run() {
+        let panic = Some("panicked at crates\\larp-gpu\\src\\mips.rs:1203:9:");
+        let internal = |text: &str| text.contains("internal VODKA error");
+
+        // A panic exit with nothing else to blame: the panic.
+        assert!(internal(&diagnose_run(Kind::Play, Some(101), panic, &[], "")));
+        assert!(internal(&diagnose_run(Kind::Play, Some(0xC000_0409_u32 as i32), panic, &[], "")));
+
+        // A later GPU reset ends the run with its own code.
+        let text = diagnose_run(Kind::Play, Some(0x887A_0005_u32 as i32), panic, &[], "");
+        assert!(text.contains("GPU Driver Reset"), "{text}");
+
+        // A later pagefile failure, even when it ends the run as a panic does.
+        let tail = "larp: panic on thread \"io\": The paging file is too small for this operation to complete. (os error 1455)";
+        let text = diagnose_run(Kind::Play, Some(0xC000_0409_u32 as i32), panic, &[], tail);
+        assert!(text.contains("os error 1455"), "{text}");
+
+        // A later fault VODKA reported.
+        let fault = vec!["unhandled exception 0xc0000409 at nvwgf2umx.dll+0x1234".to_owned()];
+        let text = diagnose_run(Kind::Play, Some(0xC000_0409_u32 as i32), panic, &fault, &fault[0]);
+        assert!(!internal(&text), "{text}");
+        let text = diagnose_run(Kind::Play, Some(0xC000_0005_u32 as i32), panic, &[], "");
+        assert!(!internal(&text), "{text}");
     }
 
     #[test]
