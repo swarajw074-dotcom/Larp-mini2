@@ -53,7 +53,8 @@
 //! name texture memory call this module ([`ramp_address`], [`ramp_layout`]).
 //! One reader takes no plain image: `tex_rows_u32_read_from_memory_q` reads
 //! the texture's memory itself, linearly, and is given the memory's start
-//! as it was placed, rebuilt by the layer ([`rows_from_memory`]). A view of
+//! as it was placed, rebuilt by the layer ([`rows_from_memory`]; where the
+//! layer cannot rebuild it, the object is left with no rows). A view of
 //! any texture whose address is a handle is the layer's view of the handle,
 //! with a resource object or without one ([`placed_view`]).
 //!
@@ -1808,6 +1809,7 @@ extern "system" fn release(texture: u64) -> u64 {
             layer::field_names(memory, false);
             RAMP_IMAGES.write().unwrap_or_else(|e| e.into_inner()).remove(&memory);
             ROWS_MEMORY.write().unwrap_or_else(|e| e.into_inner()).remove(&memory);
+            ROWS_MISSING.lock().unwrap_or_else(|e| e.into_inner()).remove(&memory);
         }
     }
     0
@@ -2256,9 +2258,11 @@ const ROW_END: u32 = 0xFFFF_BBFF;
 /// `width >> (8 - (width & 7))` rows of `0x100 >> (width & 7)` dwords, each
 /// up to the first [`ROW_END`]. A loaded texture's field holds a handle, and
 /// the bytes are the layer's rebuilding of the memory's start as it was
-/// placed (`layer::memory_start`, kept by handle); any other texture is
-/// read where its memory is, as the title does. (A tracked texture's field
-/// is 0 on the console too, and the title passes over it.)
+/// placed (`layer::memory_start`, kept by handle); where the layer cannot
+/// rebuild them, the object is left with no rows (said once per handle);
+/// any other texture is read where its memory is, as the title does. (A
+/// tracked texture's field is 0 on the console too, and the title passes
+/// over it.)
 extern "system" fn rows_from_memory(object: u64) {
     let t = at();
     let c = &t.m.calls;
@@ -2312,6 +2316,23 @@ extern "system" fn rows_from_memory(object: u64) {
         // 0x14404D87B
         let rows = width >> (8 - (width & 7));
         let row_len = 0x100u32 >> (width & 7);
+        // The bytes the rows are read from: a loaded texture's from the
+        // layer, by its handle, fetched before the title's room is made.
+        // One whose memory the layer cannot rebuild leaves the object as
+        // the title leaves it when no texture of the drawable qualifies
+        // (above): its rows cleared at 0x14404D7BD, count 0, nothing new
+        // allocated.
+        let memory = get::<u64>(tex + 0x18);
+        let placed = if layer::is_loaded(memory) {
+            let Some(bytes) = rows_memory(memory, 4 * rows as usize * row_len as usize) else {
+                return;
+            };
+            Some(bytes)
+        } else if layer::is_handle(memory) {
+            unreached(0x1_4404_D956, "the rows' texture is a mip texture, whose memory is a handle")
+        } else {
+            None
+        };
         if get::<u32>(o + 0x20) < rows {
             // 0x14404D89A: room for the rows.
             let room = t.call2(c.alloc_aligned, 8, u64::from(rows << 4));
@@ -2332,16 +2353,6 @@ extern "system" fn rows_from_memory(object: u64) {
         }
         std::ptr::write_bytes(rows_at as *mut u8, 0, 16 * rows as usize);
         put::<u32>(o + 0x24, rows);
-        // The bytes the rows are read from: a loaded texture's from the
-        // layer, by its handle.
-        let memory = get::<u64>(tex + 0x18);
-        let placed = if layer::is_loaded(memory) {
-            Some(rows_memory(memory, 4 * rows as usize * row_len as usize))
-        } else if layer::is_handle(memory) {
-            unreached(0x1_4404_D956, "the rows' texture is a mip texture, whose memory is a handle")
-        } else {
-            None
-        };
         let mut values = Vec::with_capacity(row_len as usize);
         for row in 0..rows {
             // 0x14404D934: the row's place, by the texture's fields again.
@@ -2387,22 +2398,41 @@ extern "system" fn rows_from_memory(object: u64) {
     }
 }
 
+/// The loaded handles whose memory the layer could not rebuild for
+/// [`rows_from_memory`] (each said once), until the texture's release
+/// ([`release`]).
+static ROWS_MISSING: LazyLock<Mutex<HashSet<u64>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+
 /// The first `len` bytes of loaded handle `handle`'s memory as placed, kept
-/// ([`ROWS_MEMORY`]). A texture the layer cannot give them for (one with a
-/// resource object, whose content the title's lists may have changed) is
-/// said by the layer and the title is stopped here.
-fn rows_memory(handle: u64, len: usize) -> std::sync::Arc<[u8]> {
+/// ([`ROWS_MEMORY`]). None for a texture the layer cannot give them for
+/// (one with a resource object, whose content the title's lists may have
+/// changed; one whose texture the host had no memory for; a failed read
+/// back): said once per handle, with the layer's reason. Not kept, so the
+/// next object that reads the texture asks again.
+fn rows_memory(handle: u64, len: usize) -> Option<std::sync::Arc<[u8]>> {
     if let Some(bytes) = ROWS_MEMORY.read().unwrap_or_else(|e| e.into_inner()).get(&handle)
         && bytes.len() >= len
     {
-        return bytes.clone();
+        return Some(bytes.clone());
     }
-    let Some(bytes) = layer::memory_start(handle, len) else {
-        unreached(0x1_4404_D956, "the rows' loaded texture has no memory the layer can rebuild")
-    };
-    let bytes: std::sync::Arc<[u8]> = bytes.into();
-    ROWS_MEMORY.write().unwrap_or_else(|e| e.into_inner()).insert(handle, bytes.clone());
-    bytes
+    match layer::memory_start(handle, len) {
+        Ok(bytes) => {
+            let bytes: std::sync::Arc<[u8]> = bytes.into();
+            ROWS_MEMORY.write().unwrap_or_else(|e| e.into_inner()).insert(handle, bytes.clone());
+            Some(bytes)
+        }
+        Err(why) => {
+            if ROWS_MISSING.lock().unwrap_or_else(|e| e.into_inner()).insert(handle) {
+                tracing::warn!(
+                    "mips: the rows at {:#x} of loaded handle {handle:#x} cannot be read ({why}): its object is left \
+                     with no rows, as the title leaves one whose drawable has no texture with memory (said once per \
+                     handle)",
+                    0x1_4404_D956u64
+                );
+            }
+            None
+        }
+    }
 }
 
 extern "system" fn fill0() -> u64 {

@@ -2475,6 +2475,12 @@ pub(crate) fn sent(handle: u64) {
 /// None, with the premise said: not a live loaded handle, a texture with a
 /// resource object (its state is the title's lists'), a level not held.
 pub fn level_image(handle: u64, level: u32) -> Option<CpuImage> {
+    level_image_or_why(handle, level, false).ok()
+}
+
+/// [`level_image`], or why there is none when `why` ([`unread`]; empty
+/// otherwise, so a reader that asks again and again pays for no words).
+fn level_image_or_why(handle: u64, level: u32, why: bool) -> Result<CpuImage, String> {
     let _zone = larp_tracy::zone!("mips: a loaded level's image");
     enum Got {
         Image(CpuImage),
@@ -2482,34 +2488,24 @@ pub fn level_image(handle: u64, level: u32) -> Option<CpuImage> {
         Wait(Arc<Landing>),
     }
     let look = || with_mips(|m| {
-        let r = match record(m, handle) {
-            Ok(r) => r,
-            Err(kind) => {
-                premise(kind, || format!("level_image({handle:#x}, {level})"));
-                return None;
-            }
-        };
+        let r = record(m, handle).map_err(|kind| unread(kind, why, || format!("level_image({handle:#x}, {level})")))?;
         let texinfo = r.range.texinfo;
         let Some(l) = r.loaded.as_ref() else {
-            premise(OTHER_KIND, || format!("level_image({handle:#x}, {level}) of a mip handle"));
-            return None;
+            return Err(unread(OTHER_KIND, why, || format!("level_image({handle:#x}, {level}) of a mip handle")));
         };
         if l.objects > 0 {
-            premise(READ_OBJECT, || {
+            return Err(unread(READ_OBJECT, why, || {
                 format!("level {level} of loaded texture {texinfo:#x} (handle {handle:#x}) asked for: it has a resource object")
-            });
-            return None;
+            }));
         }
         let Some((_, shape, hosted)) = r.shown.clone() else {
-            premise(NOT_READ, || format!("level {level} of loaded handle {handle:#x} asked for: it has no texture"));
-            return None;
+            return Err(unread(NOT_READ, why, || format!("level {level} of loaded handle {handle:#x} asked for: it has no texture")));
         };
         if let Some(landing) = &l.landing {
-            return Some(Got::Wait(landing.clone()));
+            return Ok(Got::Wait(landing.clone()));
         }
         let Some(plan) = plan(&shape, &hosted, level) else {
-            premise(NOT_READ, || format!("level {level} of loaded handle {handle:#x} asked for: it does not hold it"));
-            return None;
+            return Err(unread(NOT_READ, why, || format!("level {level} of loaded handle {handle:#x} asked for: it does not hold it")));
         };
         match &l.unsent {
             Some(u) => {
@@ -2517,10 +2513,9 @@ pub fn level_image(handle: u64, level: u32) -> Option<CpuImage> {
                 let mut at = Vec::with_capacity(plan.parts.len());
                 for &(sub, _) in &plan.parts {
                     let Some(&(_, f)) = u.copies.iter().find(|c| c.0 == sub) else {
-                        premise(NOT_READ, || {
+                        return Err(unread(NOT_READ, why, || {
                             format!("level {level} of loaded handle {handle:#x} asked for: subresource {sub} was not detiled")
-                        });
-                        return None;
+                        }));
                     };
                     at.push((sub, f));
                 }
@@ -2528,18 +2523,15 @@ pub fn level_image(handle: u64, level: u32) -> Option<CpuImage> {
                 // (the buffer is kept under the lock held here).
                 let bytes = unsafe { tight(u.base, &at, plan.rows, plan.row_bytes) };
                 add(IMAGES_UPLOAD, 1);
-                Some(Got::Image(plan.image(bytes)))
+                Ok(Got::Image(plan.image(bytes)))
             }
-            None if l.sent => Some(Got::Card(hosted, plan)),
-            None => {
-                premise(NOT_READ, || format!("level {level} of loaded handle {handle:#x} asked for: it had no upload memory"));
-                None
-            }
+            None if l.sent => Ok(Got::Card(hosted, plan)),
+            None => Err(unread(NOT_READ, why, || format!("level {level} of loaded handle {handle:#x} asked for: it had no upload memory"))),
         }
     });
     let (hosted, plan) = loop {
         match look()? {
-            Got::Image(image) => return Some(image),
+            Got::Image(image) => return Ok(image),
             Got::Card(hosted, plan) => break (hosted, plan),
             Got::Wait(landing) => {
                 let began = std::time::Instant::now();
@@ -2549,18 +2541,27 @@ pub fn level_image(handle: u64, level: u32) -> Option<CpuImage> {
         }
     };
     let began = std::time::Instant::now();
-    let read = crate::host::host()
-        .zip(hosted.made())
-        .and_then(|(host, texture)| host.read_now(texture, &plan.parts, plan.total));
+    let host = crate::host::host();
+    let read = host.zip(hosted.made()).and_then(|(host, texture)| host.read_now(texture, &plan.parts, plan.total));
     add(WAIT_US, began.elapsed().as_micros() as u64);
     let Some(bytes) = read else {
-        premise(NOT_READ, || format!("level {level} of loaded handle {handle:#x} could not be read back from the card"));
-        return None;
+        let cause = if host.is_none() {
+            "there is no host"
+        } else if hosted.unmade() {
+            "its texture was never made: the host had no memory for it"
+        } else if hosted.made().is_none() {
+            "its texture is not made"
+        } else {
+            "the copy or its wait failed"
+        };
+        return Err(unread(NOT_READ, why, || {
+            format!("level {level} of loaded handle {handle:#x} could not be read back from the card ({cause})")
+        }));
     };
     add(IMAGES_CARD, 1);
     // SAFETY: the read-back buffer's bytes hold each footprint.
     let bytes = unsafe { tight(bytes.as_ptr(), &plan.parts, plan.rows, plan.row_bytes) };
-    Some(plan.image(bytes))
+    Ok(plan.image(bytes))
 }
 
 /// The first `len` bytes of loaded handle `handle`'s memory as the title
@@ -2569,19 +2570,21 @@ pub fn level_image(handle: u64, level: u32) -> Option<CpuImage> {
 /// `mips.rs` `rows_from_memory`): the plain images ([`level_image`]) of the
 /// levels that begin there, each put back by the layout the bytes came in
 /// (`larp_formats::texture::Layout::tile`). What the layout leaves
-/// between levels is zero. None, with the premise said: not a live loaded
-/// handle, a level's image not to be had, a layout with no address for an
-/// element.
-pub fn memory_start(handle: u64, len: usize) -> Option<Vec<u8>> {
+/// between levels is zero. Else why not, with the premise said (once): not
+/// a live loaded handle, a level's image not to be had, a layout with no
+/// address for an element.
+pub fn memory_start(handle: u64, len: usize) -> Result<Vec<u8>, String> {
     let _zone = larp_tracy::zone!("mips: a loaded texture's memory rebuilt");
-    let layout = with_mips(|m| match record(m, handle) {
-        Ok(r) if r.loaded.is_some() => r.shown.as_ref().map(|(_, shape, _)| shape.layout().clone()),
-        _ => None,
-    });
-    let Some(layout) = layout else {
-        premise(NOT_READ, || format!("the memory of loaded handle {handle:#x} asked for: it has no texture"));
-        return None;
-    };
+    let layout = with_mips(|m| {
+        let r = record(m, handle).map_err(|kind| unread(kind, true, || format!("the memory of loaded handle {handle:#x} asked for")))?;
+        if r.loaded.is_none() {
+            return Err(unread(OTHER_KIND, true, || format!("the memory of {handle:#x} asked for as a loaded handle's")));
+        }
+        r.shown
+            .as_ref()
+            .map(|(_, shape, _)| shape.layout().clone())
+            .ok_or_else(|| unread(NOT_READ, true, || format!("the memory of loaded handle {handle:#x} asked for: it has no texture")))
+    })?;
     let len = len.min(layout.size as usize);
     let three_d = layout.desc.dimension == larp_formats::texture::Dimension::Tex3d;
     let slices = if three_d { 1 } else { layout.slices };
@@ -2592,23 +2595,22 @@ pub fn memory_start(handle: u64, len: usize) -> Option<Vec<u8>> {
             if place(&layout, level, slice).0 >= len as u64 {
                 continue;
             }
-            if image.is_none() {
-                image = Some(level_image(handle, level)?);
-            }
-            let i = image.as_ref()?;
+            let i: &CpuImage = match image {
+                Some(ref i) => i,
+                None => image.insert(level_image_or_why(handle, level, true)?),
+            };
             let slice_bytes = i.row_bytes as usize * i.rows as usize;
             let rows = if three_d { i.bytes.get(..) } else { i.bytes.get(slice as usize * slice_bytes..) };
             let put = rows.map(|rows| layout.tile(&mut tiled, level, slice, rows, i.row_bytes as usize, slice_bytes));
             if !matches!(put, Some(Ok(()))) {
-                premise(NOT_READ, || {
+                return Err(unread(NOT_READ, true, || {
                     format!("the memory of loaded handle {handle:#x} asked for: level {level} of slice {slice} is not put back by its layout ({put:?})")
-                });
-                return None;
+                }));
             }
         }
     }
     tiled.truncate(len);
-    Some(tiled)
+    Ok(tiled)
 }
 
 /// A level's subresources, one per slice, and their footprints packed in a
@@ -2832,6 +2834,21 @@ fn premise(kind: usize, what: impl FnOnce() -> String) {
     }
 }
 
+/// [`premise`] of `what`, and, when `why`, the same given back whole (the
+/// premise's name, then `what`) for a caller that says it for each thing it
+/// gives up on, beyond the one line a kind gets; else empty, with `what`
+/// put into words only if the premise is said.
+fn unread(kind: usize, why: bool, what: impl FnOnce() -> String) -> String {
+    if !why {
+        premise(kind, what);
+        return String::new();
+    }
+    let what = what();
+    let whole = format!("{}: {what}", PREMISE_NAMES[kind]);
+    premise(kind, || what);
+    whole
+}
+
 // Per-frame counts (diagnostics builds).
 const HANDED_WHOLE: usize = 0;
 const HANDED_IN_PLACE: usize = 1;
@@ -3033,6 +3050,19 @@ pub(crate) fn line(frames: f64) {
         let all: Vec<String> =
             wrong.iter().zip(PREMISE_NAMES).filter(|(n, _)| **n > 0).map(|(n, name)| format!("{name} {n}")).collect();
         tracing::warn!("mip handles: premises found wrong since the start (each said once): {}", all.join("; "));
+    }
+}
+
+#[cfg(test)]
+mod why_tests {
+    use super::{PREMISE_NAMES, UNKNOWN, level_image, memory_start};
+
+    #[test]
+    fn a_memory_that_cannot_be_rebuilt_says_why() {
+        let why = memory_start(0x1234, 64).expect_err("no handle");
+        assert!(why.starts_with(PREMISE_NAMES[UNKNOWN]), "{why}");
+        assert!(why.contains("0x1234"), "{why}");
+        assert!(level_image(0x1234, 0).is_none());
     }
 }
 
