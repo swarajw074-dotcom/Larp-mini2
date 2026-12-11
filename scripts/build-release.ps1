@@ -231,9 +231,9 @@ $stage = Join-Path $dist ('.release-' + [guid]::NewGuid().ToString('N') + '.part
 $payload = Join-Path $stage $package
 $backup = Join-Path $stage 'previous'
 
-$rootFiles = @('vodka.exe', 'vodka-launcher.exe', 'LICENSE', 'README.md', 'CHANGELOG.md')
+$rootFiles = @('vodka.exe', 'vodka-launcher.exe', 'LICENSE', 'README.md', 'CHANGELOG.md', 'recomplauncher.json')
 $subfolders = @{
-    'scripts' = '^get-runtimes\.ps1$'
+    'scripts' = '^(get-runtimes\.ps1|recomplauncher-setup\.cmd)$'
     'licenses' = '^(D3D12MA-(LICENSE|NOTICES)|VI-Ultrawide-CREDITS)\.txt$'
     'shader-replace' = '^[0-9a-f]{16}\.(compute|pixel|vertex|mesh)\.(dxil|views|interface)$'
 }
@@ -241,7 +241,10 @@ $copies = [ordered]@{
     'LICENSE' = 'LICENSE'
     'README.md' = 'README.md'
     'CHANGELOG.md' = 'CHANGELOG.md'
+    # RecompLauncher reads recomplauncher.json from the top of the release zip.
+    'recomplauncher.json' = 'recomplauncher.json'
     'scripts/get-runtimes.ps1' = 'scripts\get-runtimes.ps1'
+    'scripts/recomplauncher-setup.cmd' = 'scripts\recomplauncher-setup.cmd'
     'licenses/D3D12MA-LICENSE.txt' = 'crates\larp-gpu\d3d12ma\LICENSE.txt'
     'licenses/D3D12MA-NOTICES.txt' = 'crates\larp-gpu\d3d12ma\NOTICES.txt'
     'licenses/VI-Ultrawide-CREDITS.txt' = 'crates\larp-ultrawide\CREDITS.txt'
