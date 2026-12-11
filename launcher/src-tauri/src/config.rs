@@ -51,8 +51,11 @@ pub struct LaunchOptions {
     pub dlss_preset: String,
     pub dlss_int8: String,
     pub rt: String,
-    /// A 4 GB card's profile (`larp_gpu::cardmem::low_vram`): the layer fills
-    /// these options in where they are still at the title's default.
+    /// The 4 GB card's profile asked for (`LARP_LOW_VRAM=1`): the layer fills
+    /// the profile's options in where they are still at the title's default.
+    /// Unticked is not off — the launch says `LARP_LOW_VRAM=auto` and the layer
+    /// decides by the card's own size (`larp_gpu::cardmem::low_vram`) — so a
+    /// fresh install on a 4 GB card takes the profile without being told.
     pub low_vram: bool,
     pub mip_bias: Option<f32>,
     pub subrender_workers: u8,

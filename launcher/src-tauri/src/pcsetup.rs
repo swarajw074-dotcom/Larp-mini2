@@ -81,15 +81,53 @@ pub fn physical_vram_gb(reported: f64) -> f64 {
     if whole > 0.0 && (whole - reported).abs() < 0.25 { whole } else { reported }
 }
 
-/// The 4 GB card's settings, applied with the VRAM preset on request
-/// (`settings.ini` keys and values; `larp_hle::settings` fills the same ones
-/// in-game where they are at the title's default).
+/// The 4 GB card's settings, for a card of `vram_gb` GB (`settings.ini`
+/// keys and values; `larp_hle::settings` fills the same ones in-game where
+/// they are at the title's default).
+///
+/// This is the layer's profile (`larp_gpu::cardmem::LOW_VRAM_PLAN`), kept in
+/// step by the test below: the launcher does not link the layer (a Windows
+/// engine crate, built apart), so the list is written again here, and a test
+/// compares the two wherever both are at hand.
 pub const LOW_VRAM_SETTINGS: &[(&str, &str)] = &[
     ("upscaler_mode", "performance"),
     ("texture_detail", "2 levels down"),
     ("draw_scale", "70%"),
     ("crowd_density", "50%"),
     ("traffic_density", "50%"),
+    ("directional_shadow_quality", "low"),
+    ("local_shadow_quality", "low"),
+    ("shadow_soft_shadows", "low"),
+    ("shadow_grass_shadows", "low"),
+    ("world_height_shadow_quality", "2"),
+    ("reflection_quality", "low"),
+    ("water_quality", "low"),
+    ("water_simulation_quality", "low"),
+    ("water_surface_wave_sim_quality", "low"),
+    ("directional_screen_space_shadow_quality", "1"),
+    ("ssro_sample_count", "2"),
+    ("volumetrics_quality", "low"),
+    ("volumetrics_lighting_quality", "low"),
+    ("global_illumination_quality", "low"),
+    ("lighting_quality", "low"),
+    ("particle_quality", "low"),
+    ("decal_quality", "low"),
+    ("tree_quality", "low"),
+    ("imposter_quality", "low"),
+    ("tessellation", "low"),
+    ("pom_quality", "low"),
+    ("fur_display_quality", "low"),
+    ("hair_simulation_quality", "low"),
+    ("subsurface_scatter_quality", "low"),
+    ("deepsurface_quality", "low"),
+    ("alpha_transmission", "low"),
+    ("map_msaa", "off"),
+    ("timecycle_quality", "low"),
+    ("lod_scale", "0.5"),
+    ("grass_lod", "0.5"),
+    ("tex_lod_scale_global", "0.75"),
+    ("depth_of_field", "off"),
+    ("vignette", "off"),
 ];
 
 /// The settings [`LOW_VRAM_SETTINGS`] holds for a card of `vram_gb` GB.
@@ -411,7 +449,8 @@ fn check_driver(facts: &Facts) -> Option<Check> {
 /// What the settings file holds, by key, for the VRAM preset's check.
 pub type Settings = std::collections::BTreeMap<String, String>;
 
-/// How the preset's check names a setting (`settings.ini` key → its label).
+/// What the check calls one of the profile's settings: the short name the
+/// settings pages use, where it has one.
 fn label(key: &str) -> &str {
     match key {
         "upscaler_mode" => "upscaler mode",
@@ -419,6 +458,38 @@ fn label(key: &str) -> &str {
         "draw_scale" => "draw distance",
         "crowd_density" => "crowd density",
         "traffic_density" => "traffic density",
+        "directional_shadow_quality" => "sun shadows",
+        "local_shadow_quality" => "local shadows",
+        "shadow_soft_shadows" => "soft shadows",
+        "shadow_grass_shadows" => "grass shadows",
+        "world_height_shadow_quality" => "height-map shadows",
+        "reflection_quality" => "reflections",
+        "water_quality" | "water_simulation_quality" | "water_surface_wave_sim_quality" => "water",
+        "directional_screen_space_shadow_quality" => "screen-space sun shadows",
+        "ssro_sample_count" => "screen-space samples",
+        "volumetrics_quality" => "fog and light shafts",
+        "volumetrics_lighting_quality" => "fog lighting",
+        "global_illumination_quality" => "global illumination",
+        "lighting_quality" => "lighting",
+        "particle_quality" => "particles",
+        "decal_quality" => "decals",
+        "tree_quality" => "trees",
+        "imposter_quality" => "distant objects",
+        "tessellation" => "tessellation",
+        "pom_quality" => "surface relief",
+        "fur_display_quality" => "fur and hair",
+        "hair_simulation_quality" => "hair simulation",
+        "subsurface_scatter_quality" => "skin shading",
+        "deepsurface_quality" => "snow and mud",
+        "alpha_transmission" => "light through leaves",
+        "map_msaa" => "map multisampling",
+        "timecycle_quality" => "time-of-day effects",
+        "lod_scale" => "object detail distance",
+        "grass_lod" => "grass detail distance",
+        "tex_lod_scale_global" => "texture distance",
+        "max_tex_upgrades_per_frame" => "texture upgrades a frame",
+        "depth_of_field" => "depth of field",
+        "vignette" => "vignette",
         other => other,
     }
 }
@@ -442,8 +513,9 @@ fn check_preset(
                 .to_owned()
         }
     } else {
-        "the 4 GB profile: Series S, textures 2 levels down, DLSS/FSR performance, draw distance \
-         70%, crowd and traffic 50% (about 8× fewer pixels drawn and far less memory paging)"
+        "the 4 GB profile: Series S, textures 2 levels down, DLSS/FSR performance, and the \
+         title's shadow, reflection, fog, particle and distance levels at their lowest (the \
+         pixels and what a smaller picture does not shrink)"
             .to_owned()
     };
     let mut off: Vec<String> = Vec::new();
@@ -462,6 +534,17 @@ fn check_preset(
             off.push(format!("{} {want}", label(key)));
         }
     }
+    // The profile cuts some thirty levels: the line names the first few and
+    // counts the rest, or it is longer than the page.
+    let named = if off.len() > 6 {
+        format!(
+            "{} and {} more",
+            off[..5].join(", "),
+            off.len() - 5
+        )
+    } else {
+        off.join(", ")
+    };
     Some(if off.is_empty() {
         Check::new(
             "preset",
@@ -475,9 +558,7 @@ fn check_preset(
             title,
             Status::Warn,
             format!(
-                "Recommended for {:.0} GB: {wanted}. Not set: {}.",
-                facts.vram_gb,
-                off.join(", ")
+                "Recommended for {:.0} GB: {wanted}. Not set: {named}."
             ),
         )
         .fix("Apply recommended", false, false)
@@ -975,6 +1056,13 @@ mod tests {
         assert_eq!(low_vram_settings(4.0).len(), LOW_VRAM_SETTINGS.len());
         assert!(low_vram_settings(6.0).is_empty());
         assert!(low_vram_settings(0.0).is_empty());
+        // A size a heavier card takes (a 6 GB card's pixels change), a
+        // 4 GB card's frame does not: every one of the profile's settings
+        // is a level or an effect left out, none of them the picture's size.
+        let sizes = ["resolution", "upscaler", "frame_generation", "frame_rate"];
+        for (key, _) in LOW_VRAM_SETTINGS {
+            assert!(!sizes.contains(&key), "{key} is a size, not a level");
+        }
     }
 
     #[test]
@@ -993,12 +1081,19 @@ mod tests {
         let check = check_preset(&facts, "series-s", "2 levels down", &with_console).unwrap();
         assert_eq!(check.status, Status::Ok, "{}", check.detail);
 
-        // The console at the heavier profile, and a setting put back up.
-        with_console.remove("draw_scale");
+        // The console at the heavier profile, and settings put back up: the
+        // line names the first few and counts the rest.
+        for key in ["draw_scale", "directional_shadow_quality", "lighting_quality", "lod_scale"] {
+            with_console.remove(key);
+        }
         let check = check_preset(&facts, "series-x", "2 levels down", &with_console).unwrap();
         assert_eq!(check.status, Status::Warn);
         assert!(check.detail.contains("Series S"), "{}", check.detail);
         assert!(check.detail.contains("draw distance 70%"), "{}", check.detail);
+        assert!(check.detail.contains("more"), "{}", check.detail);
+        // ... and a card whose profile is a level down is told one thing at a
+        // time, not thirty.
+        assert!(check.detail.len() < 600, "{}", check.detail);
         assert!(check.fix.is_some());
     }
 

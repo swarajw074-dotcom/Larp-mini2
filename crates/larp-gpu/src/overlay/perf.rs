@@ -102,6 +102,12 @@ pub(crate) fn presented_more(n: u64) {
 static BUSY: AtomicU32 = AtomicU32::new(u32::MAX);
 static COPIED: AtomicU32 = AtomicU32::new(u32::MAX);
 
+/// The card's busy share of its clock at the last second counted, in
+/// percent (`host`'s meter, [`second`]); NaN before the first.
+pub(crate) fn card_busy() -> f64 {
+    f64::from(f32::from_bits(BUSY.load(Ordering::Relaxed)))
+}
+
 /// The frame line's figures of the second just counted (`host`'s meter).
 pub(crate) fn second(busy_percent: f64, copied_mb: f64) {
     BUSY.store((busy_percent as f32).to_bits(), Ordering::Relaxed);

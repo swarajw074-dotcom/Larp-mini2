@@ -319,38 +319,43 @@ fn save(path: &Path, text: &str) -> std::io::Result<()> {
 }
 
 /// On a low-VRAM card (`larp_gpu::cardmem::low_vram`), any option the
-/// player left at the title's default is given the 4 GB card's value from
+/// player left at the title's default is given the card's value from
 /// [`larp_gpu::cardmem::LOW_VRAM_PLAN`], and returned for the settings file
 /// so the F10 menu and the launcher show it. An option the player set (or
 /// the environment fixed) wins: nothing here overrides a choice.
+///
+/// The profile's own texture level is the one [`larp_gpu::cardmem`] is told
+/// (`ask_texture_drop`), so the streamer and the file say the same thing.
 fn apply_low_vram(opts: &mut [Opt]) -> Vec<(&'static str, String, Page)> {
+    let plan = larp_gpu::cardmem::LOW_VRAM_PLAN;
     if !larp_gpu::cardmem::low_vram() {
+        // The card keeps the title's own levels, and a texture level the
+        // file asked for still reaches the streamer.
+        if let Some(levels) = wanted_texture_drop(opts) {
+            larp_gpu::cardmem::ask_texture_drop(levels);
+        }
         return Vec::new();
     }
-    let plan = larp_gpu::cardmem::LOW_VRAM_PLAN;
     let mut given = Vec::new();
-    for o in opts.iter_mut() {
+    for &(key, text) in plan.settings {
+        let Some(o) = opts.iter_mut().find(|o| o.def.key == key) else {
+            // A key this build of the title does not have: the layer's
+            // options are the same list, so this is a mistake in the plan.
+            tracing::warn!("settings: the 4 GB profile names {key}, which is not an option");
+            continue;
+        };
         if o.def.at_launch() || o.wanted.is_some() || o.env.is_some() {
             continue;
         }
-        let text = match o.def.key {
-            "upscaler_mode" => plan.upscaler_mode,
-            "draw_scale" => plan.draw_scale,
-            "crowd_density" => plan.crowd_density,
-            "traffic_density" => plan.traffic_density,
-            "texture_detail" => match plan.texture_drop {
-                1 => "1 level down",
-                2 => "2 levels down",
-                _ => continue,
-            },
-            _ => continue,
-        };
         let Some(i) = o
             .def
             .choices
             .iter()
             .position(|c| c.text.eq_ignore_ascii_case(text))
         else {
+            tracing::warn!(
+                "settings: the 4 GB profile gives {key}={text}, which is not a value of it"
+            );
             continue;
         };
         o.wanted = Some(Some(i));
@@ -358,7 +363,17 @@ fn apply_low_vram(opts: &mut [Opt]) -> Vec<(&'static str, String, Page)> {
         ours(o.def.target, o.written());
         given.push((o.def.key, o.def.choices[i].text.to_owned(), o.def.page));
     }
+    // The streamer's level, by the option's number (its text is the plan's).
+    larp_gpu::cardmem::ask_texture_drop(plan.texture_drop);
     given
+}
+
+/// The levels below the title's choice the settings file asks of the
+/// streamed textures, if it asks.
+fn wanted_texture_drop(opts: &[Opt]) -> Option<u32> {
+    let o = opts.iter().find(|o| o.def.target == Target::TextureDetail)?;
+    let i = o.wanted?;
+    Some(o.def.choices[i].value as u32)
 }
 
 /// Reads the settings file at `path`, writing it with its defaults first

@@ -12,16 +12,58 @@ export interface PathFieldMeta {
 
 /**
  * The settings a 4 GB card takes, by the `settings.ini` key, with the text
- * each setting's own choices use (the same values `pcsetup::LOW_VRAM_SETTINGS`
- * and `larp_gpu::cardmem::LOW_VRAM_PLAN` hold).
+ * each setting's own choices use: `pcsetup::LOW_VRAM_SETTINGS`, which holds
+ * `larp_gpu::cardmem::LOW_VRAM_PLAN`. Every one is a level or an effect cut,
+ * not a size: a size cut buys little (see `wall.rs` in the layer), and what
+ * a slow frame is left with is the work a frame does whatever its picture.
+ *
+ * A `hidden` one is not shown in the settings pages (the title's own page
+ * for it is the untested one, which the launcher does not draw): its label
+ * goes to the Play screen's summary instead.
  */
-export const lowVramProfile: { key: string; label: string; value: string }[] = [
+export const lowVramProfile: { key: string; label: string; value: string; hidden?: boolean }[] = [
   { key: 'upscaler_mode', label: 'Upscaler mode', value: 'performance' },
   { key: 'texture_detail', label: 'Texture detail', value: '2 levels down' },
   { key: 'draw_scale', label: 'Draw distance', value: '70%' },
   { key: 'crowd_density', label: 'Crowd density', value: '50%' },
   { key: 'traffic_density', label: 'Traffic density', value: '50%' },
+  { key: 'directional_shadow_quality', label: 'Sun shadows', value: 'low', hidden: true },
+  { key: 'local_shadow_quality', label: 'Local shadows', value: 'low', hidden: true },
+  { key: 'shadow_soft_shadows', label: 'Soft shadows', value: 'low', hidden: true },
+  { key: 'shadow_grass_shadows', label: 'Grass shadows', value: 'low', hidden: true },
+  { key: 'world_height_shadow_quality', label: 'Height-map shadows', value: '2', hidden: true },
+  { key: 'reflection_quality', label: 'Reflections', value: 'low', hidden: true },
+  { key: 'water_quality', label: 'Water', value: 'low', hidden: true },
+  { key: 'water_simulation_quality', label: 'Water simulation', value: 'low', hidden: true },
+  { key: 'water_surface_wave_sim_quality', label: 'Water waves', value: 'low', hidden: true },
+  { key: 'directional_screen_space_shadow_quality', label: 'Screen-space sun shadows', value: '1', hidden: true },
+  { key: 'ssro_sample_count', label: 'Screen-space samples', value: '2', hidden: true },
+  { key: 'volumetrics_quality', label: 'Fog and light shafts', value: 'low', hidden: true },
+  { key: 'volumetrics_lighting_quality', label: 'Fog lighting', value: 'low', hidden: true },
+  { key: 'global_illumination_quality', label: 'Global illumination', value: 'low', hidden: true },
+  { key: 'lighting_quality', label: 'Lighting', value: 'low', hidden: true },
+  { key: 'particle_quality', label: 'Particles', value: 'low', hidden: true },
+  { key: 'decal_quality', label: 'Decals', value: 'low', hidden: true },
+  { key: 'tree_quality', label: 'Trees', value: 'low', hidden: true },
+  { key: 'imposter_quality', label: 'Distant objects', value: 'low', hidden: true },
+  { key: 'tessellation', label: 'Tessellation', value: 'low', hidden: true },
+  { key: 'pom_quality', label: 'Surface relief', value: 'low', hidden: true },
+  { key: 'fur_display_quality', label: 'Fur and hair', value: 'low', hidden: true },
+  { key: 'hair_simulation_quality', label: 'Hair simulation', value: 'low', hidden: true },
+  { key: 'subsurface_scatter_quality', label: 'Skin shading', value: 'low', hidden: true },
+  { key: 'deepsurface_quality', label: 'Snow and mud', value: 'low', hidden: true },
+  { key: 'alpha_transmission', label: 'Light through leaves', value: 'low', hidden: true },
+  { key: 'map_msaa', label: 'Map multisampling', value: 'off', hidden: true },
+  { key: 'timecycle_quality', label: 'Time-of-day effects', value: 'low', hidden: true },
+  { key: 'lod_scale', label: 'Object detail distance', value: '0.5', hidden: true },
+  { key: 'grass_lod', label: 'Grass detail distance', value: '0.5', hidden: true },
+  { key: 'tex_lod_scale_global', label: 'Texture distance', value: '0.75', hidden: true },
+  { key: 'depth_of_field', label: 'Depth of field', value: 'off', hidden: true },
+  { key: 'vignette', label: 'Vignette', value: 'off', hidden: true },
 ]
+
+/** The profile's settings whose name the settings pages show (the rest are the title's own page, not drawn). */
+export const shownLowVramProfile = lowVramProfile.filter(p => !p.hidden)
 
 /** The card's real own memory in GB (DXGI reports 3.9 GB for a 4 GB card). */
 export function physicalVramGb(bytes: number | null | undefined): number {
@@ -112,6 +154,13 @@ export const launchFields: LaunchFieldMeta[] = [
     key: 'useMfgUnlocker',
     label: 'Built-in MFG-Unlocker',
     description: 'Automatically unlocks native Streamline DLSS Frame Generation (2×–4×) on GeForce RTX 20/30/40 GPUs.',
+    control: 'toggle',
+  },
+  {
+    key: 'lowVram',
+    label: '4 GB card profile',
+    description:
+      'Fills the title\'s settings with the 4 GB profile: DLSS/FSR performance mode, coarse streamed textures, and the shadow, reflection, fog, particle and distance levels at their lowest. With this unticked the layer still decides by your card\'s own memory; tick it to force the profile on, untick and apply nothing to test what it changes.',
     control: 'toggle',
   },
   {

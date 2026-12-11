@@ -1135,6 +1135,32 @@ function applyLowVramProfile(): void {
   refreshSettingsViewPreservingFocus()
 }
 
+/**
+ * What the profile's coarsest texture level costs, said on the Play screen:
+ * the level is chosen for memory, and the streamer then has to bring more
+ * levels in as things come closer, which is what shows as textures that
+ * arrive late or stay coarse for a second. The choice is the player's
+ * (`settings.ini`'s texture_detail, or the F10 menu): this says it.
+ */
+function renderTextureStutterNote(): string {
+  if (!isLowVram(hardware?.vramBytes)) return ''
+  if (settingValue('texture_detail') !== '2 levels down') return ''
+  const upgrades = settingValue('max_tex_upgrades_per_frame')
+  const throttled = upgrades !== 'default' && Number(upgrades) < 10
+  return `
+    <div class="mfg-inline-bar">
+      <div class="mfg-inline-info">
+        <span class="dot hollow"></span>
+        <span>
+          <strong>Textures that arrive late come from the coarsest texture level</strong>
+          <span class="mfg-inline-sub">It is chosen for the 4 GB of VRAM, so it stays. If they stay blocky after a second or two, put Texture detail up one level (or to 10 upgrades a frame) and accept fewer high textures on the card.${
+            throttled ? ' Your Texture upgrades a frame is below 10 now: that makes every texture arrive slower, and is worth putting back to default.' : ''
+          }</span>
+        </span>
+      </div>
+    </div>`
+}
+
 /** The Play screen's line for a 4 GB card: what is left to gain, and why. */
 function renderLowVramOnPlay(): string {
   if (!isLowVram(hardware?.vramBytes)) return ''
@@ -1147,7 +1173,7 @@ function renderLowVramOnPlay(): string {
           <span class="dot ok"></span>
           <span>
             <strong>${esc(name)} · 4 GB profile on</strong>
-            <span class="mfg-inline-sub">Half-resolution drawing (DLSS/FSR performance), the coarsest streamed textures, 70% draw distance, half the crowd and traffic.</span>
+            <span class="mfg-inline-sub">Half-resolution drawing (DLSS/FSR performance), the coarsest streamed textures, and the title's shadow, reflection, fog, particle and distance levels at their lowest, which is the half of the frame a smaller picture does not speed up.</span>
           </span>
         </div>
       </div>`
@@ -1158,7 +1184,7 @@ function renderLowVramOnPlay(): string {
         <span class="dot warn"></span>
         <span>
           <strong>Set up for your card's 4 GB of VRAM</strong>
-          <span class="mfg-inline-sub">One click: half-resolution drawing (about 8× fewer pixels), the coarsest streamed textures, and the CPU-side cuts. Not set yet: ${esc(missing.join(', '))}.</span>
+          <span class="mfg-inline-sub">One click: half-resolution drawing (about 8× fewer pixels), the coarsest streamed textures, and the title's shadow, reflection, fog, particle and distance levels at their lowest. The levels matter more than the pixels: cutting the picture's pixels by two thirds was measured to buy only a third of the frame time back, because most of a frame is work a smaller picture does not shrink. Not set yet: ${esc(missing.slice(0, 8).join(', '))}${missing.length > 8 ? ` and ${missing.length - 8} more` : ''}.</span>
         </span>
       </div>
       <div class="mfg-inline-actions">
@@ -1303,6 +1329,7 @@ function renderQuickGraphicsInner(): string {
       )}
     </div>
     ${renderLowVramOnPlay()}
+    ${renderTextureStutterNote()}
     ${renderXessBannerOnPlay()}
     ${renderMfgBannerOnPlay()}`
 }

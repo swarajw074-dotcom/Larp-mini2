@@ -532,6 +532,8 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Pause Menu": "暂停菜单",
   "PC Keys": "PC 键位",
   "Performance Overlay": "性能监控面板",
+  "4 GB card profile": "4 GB 显卡配置档",
+  "Fills the title's settings with the 4 GB profile: DLSS/FSR performance mode, coarse streamed textures, and the shadow, reflection, fog, particle and distance levels at their lowest. With this unticked the layer still decides by your card's own memory; tick it to force the profile on, untick and apply nothing to test what it changes.": "按 4 GB 显卡的配置档填写游戏设置：DLSS/FSR 性能模式、最粗的流式纹理，并把阴影、反射、雾、粒子和绘制距离的等级降到最低。不勾选时，图层仍会按你显卡自身的显存大小判断；勾选则强制启用该配置档。",
   "Plays the game's PS5 haptic effects on the controller's actuators. USB cable only; the controller speaker stays silent.": "在手柄上播放游戏原有的 PS5 触觉反馈。仅支持 USB 连接，手柄扬声器不会发声。",
   "Post-upscale sharpening strength (HDR-safe AMD RCAS/CAS for DLSS, built-in RCAS for FSR).": "控制超分辨率处理后的锐化强度。DLSS 支持 AMD RCAS/CAS（兼容 HDR），FSR 使用内置 RCAS。",
   "Preset L · Performance (INT8 2:4)": "预设 L · 性能（INT8 2:4）",

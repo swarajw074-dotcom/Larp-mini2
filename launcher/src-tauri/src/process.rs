@@ -446,7 +446,10 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
 
     child
         .env("LARP_RT", "hardware")
-        .env("LARP_LOW_VRAM", if launch.low_vram { "1" } else { "0" })
+        // `auto` (not `0`) where the box is unticked: the layer then decides by
+        // the card's own size, which is what makes the profile work before the
+        // launcher has been told about the card. Ticking the box says `1`.
+        .env("LARP_LOW_VRAM", if launch.low_vram { "1" } else { "auto" })
         .env(
             "LARP_SUBRENDER_WORKERS",
             launch.subrender_workers.to_string(),

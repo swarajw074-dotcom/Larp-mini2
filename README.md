@@ -63,34 +63,78 @@ FSR is also available for both upscaler and frame generator (`frame_generator = 
 
 ### 4 GB cards (RTX 2050 / 3050 4 GB, GTX 1650, MX 550)
 
-The card is the wall on a 4 GB laptop, not the CPU, so the layer gives it a profile of its own.
-On a card whose own memory is under 5 GB, `larp run` fills in every option you left at the
-title's default and writes it to `settings.ini` (the `F10` menu then shows it):
+On a card whose own memory is under 5 GB, `larp run` gives it a profile of its own: every
+option you left at the title's default is filled in and written to `settings.ini` (the `F10`
+menu then shows it). The launcher's **Play** screen shows the same as **Apply 4 GB profile** in
+one click, and **PC Setup → Settings for your VRAM** checks the whole set and names whatever you
+put back up.
+
+**What the profile cuts, and why it is not the resolution:** the picture's pixels and the
+frame's per-light, per-pass work are two different things. Measured on a 4 GB laptop, going
+from performance mode (drawing 960x540) to ultra performance (640x360) — two thirds fewer
+pixels — bought about a third of the frame time back, and no more. A frame that was
+GPU-bound would have roughly doubled. What a small card's own settings cannot help with is
+everything that costs the same at 640x360 as at 1920x1080: shadow maps for every local light,
+reflections, the volumetric fog's lit rays, particles, decals, and the CPU work of preparing
+all of it for the GPU. The profile cuts those too:
 
 ```ini
-upscaler_mode = performance   ; draws 960x540 at 1080p and upscales it, about 8x fewer pixels
-texture_detail = 2 levels down
-draw_scale = 70%              ; also raises small-object culling
+upscaler_mode = performance    ; draws 960x540 at 1080p, about 8x fewer pixels
+texture_detail = 2 levels down ; the streamed textures sized for a 10 GB console
+draw_scale = 70%               ; also raises small-object culling
 crowd_density = 50%
 traffic_density = 50%
+; the title's own levels, every one a pass or a dispatch a frame
+directional_shadow_quality = low
+local_shadow_quality = low
+reflection_quality = low
+ssro_sample_count = 2          ; screen-space reflection and occlusion samples
+volumetrics_quality = low
+global_illumination_quality = low
+lighting_quality = low
+particle_quality = low
+tree_quality = low
+lod_scale = 0.5
+grass_lod = 0.5
+tex_lod_scale_global = 0.75
+depth_of_field = off
+vignette = off
+; ...and the rest, the whole list in crates/larp-gpu/src/cardmem.rs (LOW_VRAM_PLAN)
 ```
 
-The launcher's **Play** screen shows the same as **Apply 4 GB profile** in one click (Series S,
-DLSS/FSR performance, DLSS Frame Gen 2x + Reflex where the driver has them, the textures and
-the CPU-side cuts), and **PC Setup → Settings for your VRAM** checks the whole set and names
-whatever you put back up. An option you set yourself, or an environment variable
-(`LARP_LOW_VRAM=0|1` turns the profile off or on), always wins. On a 4 GB card also:
+An option you set yourself, or an environment variable (`LARP_LOW_VRAM=0|1` turns the profile
+off or on), always wins.
 
-- **Play at 1920x1080, not 1440p or 4K.** Performance mode at 1080p draws 960x540 and DLSS or
-  FSR upscales that to 1080p; a larger output costs the upscaler's own memory and leaves the
-  card less room for textures.
-- **Texture detail 2 levels down is not a bug:** the title's streamed textures are sized for a
-  console's 10 GB, and coarser levels are what fits.
+**If the frame rate is still low, the log now says which half of the frame you are waiting
+for.** The per-second frame line ends with it:
+
+```
+65.2 fps, 15.3 ms/frame (4.1 ms preparing: ...; 9.8 ms on the GPU; ...)
+  ; the wall: 38% of the frame with the card idle and the CPU working (the CPU): ...
+```
+
+- **the card** — the card is busy nearly all of a frame: smaller picture, more of the profile's
+  levels down.
+- **the CPU** — the CPU works most of the frame and the card idles through it: the title's
+  recording threads and the layer's preparation. Here `LARP_CORES=title`, a lower
+  `crowd_density`/`traffic_density`, and fewer `/` more `LARP_SUBRENDER_WORKERS` matter, and a
+  smaller picture does not.
+- **neither half** — the card's waits and the submissions' bookkeeping are the frame.
+
+On a 4 GB card also:
+
+- **Play at 1920x1080, not 1440p or 4K.** A larger output costs the upscaler's own memory and
+  leaves less room for textures, without speeding a frame up.
+- **Cutscenes** stutter while new shaders compile on first sight, which looks like blurry and
+  blocky models for a second or two. Run **Prepare Shaders** once from the launcher (or
+  `prepare-shaders --pipelines`) and keep warm launches (`warm-manifest-v1.bin`); after that
+  the stutter should only happen in new areas.
+- **Textures that stay coarse** come from `texture_detail = 2 levels down`, which is there for
+  the 4 GB: it is the level the card can hold without paging. Raising it one level costs memory
+  and is a fair trade on a busy scene; `max_tex_upgrades_per_frame` below its default makes
+  every texture arrive later and is not worth it.
 - **`F9`** shows VRAM use. If it sits at the budget and the frame rate falls after a few
-  minutes, a browser or another game is holding the card's memory too: close it.
-- **Cutscenes** stutter while new shaders compile on first sight. Run **Prepare Shaders** once
-  from the launcher (or `prepare-shaders --pipelines`) and keep warm launches
-  (`warm-manifest-v1.bin`).
+  minutes, a browser or another game is holding the card's memory: close it.
 
 ### PC Setup
 

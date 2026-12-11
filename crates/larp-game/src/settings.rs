@@ -788,6 +788,81 @@ pub const SETTINGS: &[Setting] = &[
 mod tests {
     use super::*;
 
+    /// The 4 GB card's profile (`larp_gpu::cardmem` `LOW_VRAM_PLAN`) is
+    /// written by key in another crate, which cannot check it here: every
+    /// key it names is one of these options, and every value is one the
+    /// option takes. A typo in it is otherwise a warning in a log nobody
+    /// reads, and a setting the card keeps at the title's own level.
+    #[test]
+    fn the_low_vram_profile_names_only_these_options_and_their_values() {
+        // The keys the profile sets, as `larp_gpu`'s plan has them.
+        let plan: &[(&str, &str)] = &[
+            ("texture_detail", "2 levels down"),
+            ("draw_scale", "70%"),
+            ("crowd_density", "50%"),
+            ("traffic_density", "50%"),
+            ("directional_shadow_quality", "low"),
+            ("local_shadow_quality", "low"),
+            ("shadow_soft_shadows", "low"),
+            ("shadow_grass_shadows", "low"),
+            ("world_height_shadow_quality", "2"),
+            ("reflection_quality", "low"),
+            ("water_quality", "low"),
+            ("water_simulation_quality", "low"),
+            ("water_surface_wave_sim_quality", "low"),
+            ("directional_screen_space_shadow_quality", "1"),
+            ("ssro_sample_count", "2"),
+            ("volumetrics_quality", "low"),
+            ("volumetrics_lighting_quality", "low"),
+            ("global_illumination_quality", "low"),
+            ("lighting_quality", "low"),
+            ("particle_quality", "low"),
+            ("decal_quality", "low"),
+            ("tree_quality", "low"),
+            ("imposter_quality", "low"),
+            ("tessellation", "low"),
+            ("pom_quality", "low"),
+            ("fur_display_quality", "low"),
+            ("hair_simulation_quality", "low"),
+            ("subsurface_scatter_quality", "low"),
+            ("deepsurface_quality", "low"),
+            ("alpha_transmission", "low"),
+            ("map_msaa", "off"),
+            ("timecycle_quality", "low"),
+            ("lod_scale", "0.5"),
+            ("grass_lod", "0.5"),
+            ("tex_lod_scale_global", "0.75"),
+            ("depth_of_field", "off"),
+            ("vignette", "off"),
+        ];
+        for (key, text) in plan {
+            let setting = SETTINGS
+                .iter()
+                .find(|s| s.key == *key)
+                .unwrap_or_else(|| panic!("{key} is not one of the options"));
+            assert!(
+                setting.choices.iter().any(|c| c.text.eq_ignore_ascii_case(text)),
+                "{key} has no value {text}"
+            );
+            // And the layer reads it: a value of an option nothing applies
+            // is a value nobody sees. The screen effects go with the
+            // title's shaders at start (`Target::ScreenEffect`), everything
+            // else through the settings block or an option of our own.
+            assert!(
+                setting.target.in_block()
+                    || matches!(
+                        setting.target,
+                        Target::ScreenEffect(_)
+                            | Target::TextureDetail
+                            | Target::CrowdDensity
+                            | Target::TrafficDensity
+                            | Target::DrawScale
+                    ),
+                "{key} is not read by the layer"
+            );
+        }
+    }
+
     fn lines(text: &str, width: usize) -> usize {
         let mut lines = 1;
         let mut col = 0;

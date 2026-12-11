@@ -2,23 +2,47 @@
 
 ## Unreleased — 4 GB GPU Profile (RTX 2050 / 3050 4 GB, GTX 1650, MX 550)
 
-> Built for a laptop like an **RTX 2050 4 GB / 16 GB RAM**: the card, not the CPU, was the
-> wall (4 GB fills in the first minute of play; after that the driver pages to system RAM and
-> the frame rate falls to single digits, and the cutscenes stutter on every new texture).
+> Built for a laptop like an **RTX 2050 4 GB / 16 GB RAM**. Two walls, in order: 4 GB fills in
+> the first minute of play (after that the driver pages to system RAM and the frame rate falls
+> to single digits), and once that is fixed the frame is held as much by the work that costs the
+> same at any picture size — a light's shadow map, a reflection, the fog's lit rays, and the CPU
+> preparation for all of it.
 
 ### The 4 GB profile
 - **`larp run` fills the profile in itself (`larp_gpu::cardmem::low_vram`, `LARP_LOW_VRAM`):** on
   a card whose own memory is under 5 GB (or whose DXGI budget is, when the size does not come
   through) every option the player left at the title's default is given the 4 GB card's value
-  and written into `settings.ini`, so the `F10` menu shows it afterwards:
-  `upscaler_mode = performance` (960×540 drawn at 1080p, about 8× fewer pixels),
-  `texture_detail = 2 levels down`, `draw_scale = 70%`, `crowd_density = 50%`,
-  `traffic_density = 50%`. An option the player set, or an environment variable fixes, wins.
+  and written into `settings.ini`, so the `F10` menu shows it afterwards. An option the player
+  set, or an environment variable fixes, wins.
+- **The profile cuts the frame's per-pass work, not only its pixels.** Measured on the laptop
+  this was built for: from performance mode (960×540) to ultra performance (640×360), two
+  thirds fewer pixels, bought about a third of the frame time back — a frame that was
+  GPU-bound would have roughly doubled. So beside `upscaler_mode = performance`,
+  `texture_detail = 2 levels down`, `draw_scale = 70%` and the densities at 50%, the profile
+  now sets the title's own levels on what a smaller picture does not shrink: sun, local, soft,
+  grass and height-map shadows, reflections, water, screen-space reflection and occlusion
+  samples, fog and its lighting, global illumination, lighting, particles, decals, trees,
+  imposters, tessellation, surface relief, fur and hair, skin shading, snow and mud, light
+  through leaves, map multisampling, time-of-day effects, object/grass/texture distances, and
+  depth of field and vignette off. Written out in `crates/larp-gpu/src/cardmem.rs`
+  (`LOW_VRAM_PLAN`), with the launcher's copies checked against it. The streamer's upgrades a
+  frame are deliberately *not* cut: fewer of them makes textures arrive late and stay coarse,
+  which is the other complaint a small card gets.
+- **Ticking nothing no longer turns the profile off.** The launcher used to pass
+  `LARP_LOW_VRAM=0` whenever its 4 GB box was unticked, which overrode the layer's own reading
+  of the card's size: a card that never pressed *Apply* got nothing. Unticked now means `auto`,
+  so the profile applies by the card's memory, and the box forces it on.
+- **The frame line now names the wall.** The per-second line ends with which half of the frame
+  the frame rate stands at — *the card* (busy nearly all of a frame), *the CPU* (working most of
+  it while the card idles), or *neither* (the card's waits and the submissions' bookkeeping) —
+  with the share of the frame the card sat idle while the CPU worked.
+  `crates/larp-gpu/src/wall.rs`, tested. Without it, a picture cut that does not move the frame
+  rate and a picture cut that does look the same.
 - **Launcher: "Apply 4 GB profile" on the Play screen** (and the same settings when PC Setup's
   *Settings for your VRAM* is applied): Series S, DLSS/FSR performance, DLSS Frame Gen 2× and
-  Reflex where the driver has them, the coarse textures and the CPU-side cuts, in one click.
+  Reflex where the driver has them, the textures, and the whole set of levels, in one click.
 - **PC Setup checks the whole profile now**, not just console and textures: a setting put back
-  up is named in the warning (`Not set: draw distance 70%, …`).
+  up is named in the warning (`Not set: draw distance 70%, sun shadows low, … and 12 more`).
 - **DXGI's `DedicatedVideoMemory` is rounded to the card's real size** (3.9 GB reported for a
   4 GB card is a 4 GB card), so the 4 GB boundary is not missed by a few hundred MB.
 - **Subrender workers can be set to 4** (was clamped to 5–8), for 4-core laptop CPUs where the

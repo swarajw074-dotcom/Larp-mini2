@@ -14284,10 +14284,13 @@ impl Meter {
                 du2 = crate::resource::DEPTH_UNORDERED[2].load(Ordering::Relaxed),
                 du3 = crate::resource::DEPTH_UNORDERED[3].load(Ordering::Relaxed),
             );
+            let card_busy = crate::overlay::perf::card_busy();
             tracing::info!(
                 "{fps:.1} fps, {ms:.1} ms/frame ({cpu:.1} ms preparing: copies {copy_ms:.1} ms {copy_mb:.1} MB; {gpu:.1} ms \
-                 on the GPU; {back_ms:.1} ms copying back {back_mb:.1} MB), {draws:.0} draws/frame; dropped per frame: \
-                 {dropped:.0} without a host pipeline ({making} being made), {indirect:.0} indirect executions",
+                 on the GPU; {back_ms:.1} ms copying back {back_mb:.1} MB), {draws:.0} draws/frame; dropped a frame: \
+                 {dropped:.0} without a host pipeline ({making} being made), {indirect:.0} indirect \
+                 executions{}",
+                crate::wall::verdict(ms, cpu, back_ms, card_busy),
                 making = crate::pipeline::making(),
             );
             crate::cardzones::report();

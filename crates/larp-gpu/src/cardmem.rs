@@ -435,6 +435,12 @@ const LOW_VRAM_UNDER: u64 = 5 << 30;
 /// size: a card of 10 GB has about 9.)
 const SHARE_UNDER: u64 = 10 << 30;
 
+/// One of the title's settings in a card's profile: its `settings.ini` key
+/// and the value written, in the form [`larp_game::settings`] gives that
+/// option (a level's own word where it takes one, the number where it
+/// does not).
+pub type PlanSetting = (&'static str, &'static str);
+
 /// A 4 GB card's profile (`larp_hle::settings` applies it; the launcher
 /// recommends it): the fields below and the title's settings a player would
 /// otherwise have to find one by one.
@@ -445,29 +451,82 @@ pub struct LowVramPlan {
     /// Levels below the title's choice every streamed texture is asked for
     /// (`ask_texture_drop`).
     pub texture_drop: u32,
-    /// The upscaler mode (`upscaler_mode` in `settings.ini`): the render
-    /// size the picture is drawn at before it is upscaled.
+    /// The upscaler mode (`upscaler_mode`): the render size the picture is
+    /// drawn at before it is upscaled.
     pub upscaler_mode: &'static str,
-    /// The draw distance scale (`draw_scale`), which also raises small-object
-    /// culling below 100%.
-    pub draw_scale: &'static str,
-    /// Ambient pedestrian and scenario spawn density (`crowd_density`).
-    pub crowd_density: &'static str,
-    /// Road and parked vehicle spawn density (`traffic_density`).
-    pub traffic_density: &'static str,
+    /// The title's own settings beside those two, in `settings.ini`'s order.
+    pub settings: &'static [PlanSetting],
 }
 
 /// The low-VRAM profile: half-resolution drawing (DLSS/FSR performance mode
 /// at 1080p is 960x540), the coarsest streamed textures the title offers,
-/// and every CPU-side population and draw-distance cut the layer can make
-/// live. Only a card [`low_vram`] names takes it.
+/// and the title's own quality levels and effects cut where a frame's work
+/// does not shrink with the picture.
+///
+/// The last part is the one that matters on a laptop: a card's pixels cut by
+/// two thirds (performance to ultra performance) was measured to buy about a
+/// third of the frame time back, because the work left standing is per frame
+/// and per light, not per pixel. Each setting here is one of the title's
+/// options the layer already reads and applies while the title runs
+/// (`larp_game::settings`), chosen to take the load off the CPU-side
+/// preparation as much as the card: shadows, reflections, the screen-space
+/// passes, the streamer, and the things drawn by distance.
 pub const LOW_VRAM_PLAN: LowVramPlan = LowVramPlan {
     console: "series-s",
     texture_drop: 2,
     upscaler_mode: "performance",
-    draw_scale: "70%",
-    crowd_density: "50%",
-    traffic_density: "50%",
+    settings: &[
+        ("texture_detail", "2 levels down"),
+        ("draw_scale", "70%"),
+        ("crowd_density", "50%"),
+        ("traffic_density", "50%"),
+        // The sun's shadow map and every local light's: filled at start, and
+        // a pass over the whole view a frame.
+        ("directional_shadow_quality", "low"),
+        ("local_shadow_quality", "low"),
+        ("shadow_soft_shadows", "low"),
+        ("shadow_grass_shadows", "low"),
+        ("world_height_shadow_quality", "2"),
+        // A map and a pass for every reflector.
+        ("reflection_quality", "low"),
+        ("water_quality", "low"),
+        ("water_simulation_quality", "low"),
+        ("water_surface_wave_sim_quality", "low"),
+        // Screen-space reflection and occlusion: samples a pixel, every pixel
+        // of the view.
+        ("directional_screen_space_shadow_quality", "1"),
+        ("ssro_sample_count", "2"),
+        // The volume of fog and light shafts: lit rays, every frame.
+        ("volumetrics_quality", "low"),
+        ("volumetrics_lighting_quality", "low"),
+        ("global_illumination_quality", "low"),
+        ("lighting_quality", "low"),
+        // Dispatches and passes that cost what they cost at any picture size.
+        ("particle_quality", "low"),
+        ("decal_quality", "low"),
+        ("tree_quality", "low"),
+        ("imposter_quality", "low"),
+        ("tessellation", "low"),
+        ("pom_quality", "low"),
+        ("fur_display_quality", "low"),
+        ("hair_simulation_quality", "low"),
+        ("subsurface_scatter_quality", "low"),
+        ("deepsurface_quality", "low"),
+        ("alpha_transmission", "low"),
+        ("map_msaa", "off"),
+        ("timecycle_quality", "low"),
+        // What is drawn and streamed by distance: a step closer, which is
+        // what a slower frame can fill. The streamer's upgrades a frame
+        // (`max_tex_upgrades_per_frame`) are left alone: cutting them is what
+        // makes textures arrive late and stay coarse, which is the other
+        // thing a small card is blamed for.
+        ("lod_scale", "0.5"),
+        ("grass_lod", "0.5"),
+        ("tex_lod_scale_global", "0.75"),
+        // Full-screen passes a frame: leaving one out costs the effect only.
+        ("depth_of_field", "off"),
+        ("vignette", "off"),
+    ],
 };
 
 // What was given up and what went past the target, since the last line.
