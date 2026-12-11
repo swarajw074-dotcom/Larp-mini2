@@ -376,65 +376,34 @@ fn lay_out(members: &BTreeMap<usize, Member>, range: (usize, usize), placement: 
     // UNDEFINED barrier. Allowing arbitrary host overlap overwrote those bytes and
     // produced bright red/blue/purple outlines along water edges and silhouettes over
     // water. Limit host overlap to each pair's common console bytes scaled to host size.
-    let limit_overlap = alias_overlap_limit();
-    let common: Vec<Vec<u64>> = if limit_overlap {
-        let mut on_page: HashMap<[usize; 2], Vec<(usize, usize, usize)>> = HashMap::new();
-        for (i, one) in ones.iter().enumerate() {
-            for &(page, lo, hi) in &one.spans {
-                on_page.entry(page).or_default().push((i, lo, hi));
-            }
-        }
-        let mut c = vec![vec![0u64; ones.len()]; ones.len()];
-        for there in on_page.values() {
-            for &(i, a0, a1) in there {
-                for &(j, b0, b1) in there {
-                    if i != j && a1.min(b1) > a0.max(b0) {
-                        c[i][j] += (a1.min(b1) - a0.max(b0)) as u64;
-                    }
-                }
-            }
-        }
-        c
-    } else {
-        Vec::new()
+    //
+    // The limit bounds how many host bytes two members overlap by, not which:
+    // a host copy's byte order is the host's own (`GetResourceAllocationInfo`
+    // gives a size, not a mapping), so the overlapped host bytes may hold texels
+    // whose console bytes the other member never touches (issue #322).
+    // `LARP_ALIAS_OVERLAP_LIMIT=strict` lets two members overlap on the host
+    // only where the title backs both with exactly the same bytes, so neither
+    // holds console bytes the other never shares, at a cost in memory. (A write
+    // to part of one can still land on other texels of the other where their
+    // host descriptions differ.)
+    let mode = alias_overlap_mode();
+    let spans: Vec<&[([usize; 2], usize, usize)]> = ones.iter().map(|o| o.spans.as_slice()).collect();
+    let common = if mode == OverlapMode::Limit { common_bytes(&spans) } else { Vec::new() };
+    let backing = if mode == OverlapMode::Strict { backing_groups(&spans) } else { Vec::new() };
+    let allow = |i: usize, j: usize, overlap: u64| -> bool {
+        shares[i][j]
+            && may_overlap(
+                mode,
+                overlap,
+                common.get(i).map_or(0, |c| c[j]),
+                (ones[i].bytes, ones[i].size, backing.get(i).copied().flatten()),
+                (ones[j].bytes, ones[j].size, backing.get(j).copied().flatten()),
+            )
     };
-    let allow = |i: usize, j: usize| -> u64 {
-        if !limit_overlap {
-            return u64::MAX;
-        }
-        allowed_overlap(common[i][j], ones[i].bytes, ones[i].size, ones[j].bytes, ones[j].size)
-    };
-    // Largest first, each at the lowest offset (0, or the end of one
-    // placed) where everything placed that it would overlap shares a page
-    // with it, by no more than the common-byte limit above.
-    let mut order: Vec<usize> = (0..ones.len()).collect();
-    order.sort_by_key(|&i| (std::cmp::Reverse(ones[i].size), ones[i].address));
     let heaps_n = if one_heap { 1 } else { 3 };
-    let mut placed: Vec<Vec<(u64, u64, usize)>> = vec![Vec::new(); heaps_n];
-    let mut ends: Vec<Vec<u64>> = vec![vec![0]; heaps_n];
-    let mut offsets = vec![0u64; ones.len()];
-    for &i in &order {
-        let one = &ones[i];
-        let there = &mut placed[one.heap];
-        let at = ends[one.heap]
-            .iter()
-            .map(|&end| end.next_multiple_of(one.alignment))
-            .find(|&at| {
-                there.iter().all(|&(from, to, j)| {
-                    to <= at
-                        || from >= at + one.size
-                        || (shares[i][j] && to.min(at + one.size) - from.max(at) <= allow(i, j))
-                })
-            })
-            .unwrap_or(0);
-        offsets[i] = at;
-        there.push((at, at + one.size, i));
-        let end = at + one.size;
-        let ends = &mut ends[one.heap];
-        if let Err(spot) = ends.binary_search(&end) {
-            ends.insert(spot, end);
-        }
-    }
+    let slots: Vec<Slot> =
+        ones.iter().map(|o| Slot { size: o.size, alignment: o.alignment, heap: o.heap, address: o.address }).collect();
+    let (offsets, placed) = pack(&slots, heaps_n, allow);
     let flags: [D3D12_HEAP_FLAGS; 3] = if one_heap {
         [D3D12_HEAP_FLAG_NONE; 3]
     } else {
@@ -575,16 +544,151 @@ fn alias_pool_high() -> bool {
     })
 }
 
-/// Whether alias-pool host overlaps are bounded to each pair's common console bytes
-/// (`LARP_ALIAS_OVERLAP_LIMIT`: unset or anything but `0` is on; issue #215 / larpcity #1816).
-fn alias_overlap_limit() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| {
-        let on = std::env::var_os("LARP_ALIAS_OVERLAP_LIMIT")
-            .is_none_or(|v| v.to_str().map(str::trim) != Some("0"));
-        tracing::info!(on, "alias pool: common-byte overlap limit (LARP_ALIAS_OVERLAP_LIMIT)");
-        on
+/// How far two alias-pool members that share a console page may overlap on the host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OverlapMode {
+    /// Anywhere (`LARP_ALIAS_OVERLAP_LIMIT=0`, the layout before issue #215).
+    Pages,
+    /// By no more than their common console bytes scaled to host size (default;
+    /// issue #215 / larpcity #1816).
+    Limit,
+    /// Only where the title backs both with exactly the same bytes
+    /// (`LARP_ALIAS_OVERLAP_LIMIT=strict`, issue #322).
+    Strict,
+}
+
+fn overlap_mode_from(value: Option<&str>) -> OverlapMode {
+    match value.map(str::trim) {
+        Some("0") => OverlapMode::Pages,
+        Some(v) if v.eq_ignore_ascii_case("strict") => OverlapMode::Strict,
+        _ => OverlapMode::Limit,
+    }
+}
+
+/// `LARP_ALIAS_OVERLAP_LIMIT`: unset or anything else is [`OverlapMode::Limit`],
+/// `0` is [`OverlapMode::Pages`], `strict` is [`OverlapMode::Strict`].
+fn alias_overlap_mode() -> OverlapMode {
+    static MODE: std::sync::OnceLock<OverlapMode> = std::sync::OnceLock::new();
+    *MODE.get_or_init(|| {
+        let value = std::env::var_os("LARP_ALIAS_OVERLAP_LIMIT");
+        let mode = overlap_mode_from(value.as_deref().and_then(|v| v.to_str()));
+        tracing::info!(
+            on = mode != OverlapMode::Pages,
+            ?mode,
+            "alias pool: common-byte overlap limit (LARP_ALIAS_OVERLAP_LIMIT)"
+        );
+        mode
     })
+}
+
+/// Whether two members that share a console page may overlap by `overlap`
+/// host bytes under `mode`, given their `common` console bytes and, for each,
+/// its console bytes, host size and backing group ([`backing_groups`]).
+fn may_overlap(
+    mode: OverlapMode,
+    overlap: u64,
+    common: u64,
+    a: (u64, u64, Option<usize>),
+    b: (u64, u64, Option<usize>),
+) -> bool {
+    match mode {
+        OverlapMode::Pages => true,
+        OverlapMode::Limit => overlap <= allowed_overlap(common, a.0, a.1, b.0, b.1),
+        OverlapMode::Strict => a.2.is_some() && a.2 == b.2,
+    }
+}
+
+/// For members given as their console spans (physical page, first and end
+/// byte within it), the console bytes each pair has in common: the
+/// intersection of their byte ranges on every page both are on.
+fn common_bytes(spans: &[&[([usize; 2], usize, usize)]]) -> Vec<Vec<u64>> {
+    let mut on_page: HashMap<[usize; 2], Vec<(usize, usize, usize)>> = HashMap::new();
+    for (i, s) in spans.iter().enumerate() {
+        for &(page, lo, hi) in s.iter() {
+            on_page.entry(page).or_default().push((i, lo, hi));
+        }
+    }
+    let mut c = vec![vec![0u64; spans.len()]; spans.len()];
+    for there in on_page.values() {
+        for &(i, a0, a1) in there {
+            for &(j, b0, b1) in there {
+                if i != j && a1.min(b1) > a0.max(b0) {
+                    c[i][j] += (a1.min(b1) - a0.max(b0)) as u64;
+                }
+            }
+        }
+    }
+    c
+}
+
+/// Members the title backs with exactly the same console bytes get the same
+/// group (`None`: backed with none). Each member's spans are taken as the
+/// set of bytes they cover, so the order of its pages and a page it has
+/// twice do not matter.
+fn backing_groups(spans: &[&[([usize; 2], usize, usize)]]) -> Vec<Option<usize>> {
+    let mut groups: HashMap<Vec<([usize; 2], usize, usize)>, usize> = HashMap::new();
+    spans
+        .iter()
+        .map(|s| {
+            let mut v: Vec<([usize; 2], usize, usize)> = s.iter().copied().filter(|&(_, lo, hi)| hi > lo).collect();
+            v.sort_unstable();
+            let mut merged: Vec<([usize; 2], usize, usize)> = Vec::with_capacity(v.len());
+            for (page, lo, hi) in v {
+                match merged.last_mut() {
+                    Some(last) if last.0 == page && lo <= last.2 => last.2 = last.2.max(hi),
+                    _ => merged.push((page, lo, hi)),
+                }
+            }
+            if merged.is_empty() {
+                return None;
+            }
+            let next = groups.len();
+            Some(*groups.entry(merged).or_insert(next))
+        })
+        .collect()
+}
+
+/// A member as the packing sees it.
+struct Slot {
+    size: u64,
+    alignment: u64,
+    heap: usize,
+    address: usize,
+}
+
+/// Packs `slots` into `heaps` heaps, largest first, each at the lowest offset
+/// (0, or the end of one placed) where every placed member it would overlap
+/// lets it: `allow(i, j, overlapped bytes)`. The offsets, and per heap what was
+/// placed (from, to, member).
+#[allow(clippy::type_complexity)]
+fn pack(slots: &[Slot], heaps: usize, allow: impl Fn(usize, usize, u64) -> bool) -> (Vec<u64>, Vec<Vec<(u64, u64, usize)>>) {
+    let mut order: Vec<usize> = (0..slots.len()).collect();
+    order.sort_by_key(|&i| (std::cmp::Reverse(slots[i].size), slots[i].address));
+    let mut placed: Vec<Vec<(u64, u64, usize)>> = vec![Vec::new(); heaps];
+    let mut ends: Vec<Vec<u64>> = vec![vec![0]; heaps];
+    let mut offsets = vec![0u64; slots.len()];
+    for &i in &order {
+        let one = &slots[i];
+        let there = &mut placed[one.heap];
+        // (The last end is past everything placed, so some offset is found.)
+        let at = ends[one.heap]
+            .iter()
+            .map(|&end| end.next_multiple_of(one.alignment))
+            .find(|&at| {
+                there.iter().all(|&(from, to, j)| {
+                    to <= at || from >= at + one.size || allow(i, j, to.min(at + one.size) - from.max(at))
+                })
+            })
+            .unwrap_or(0);
+        offsets[i] = at;
+        there.push((at, at + one.size, i));
+        let end = at + one.size;
+        let ends = &mut ends[one.heap];
+        if let Err(spot) = ends.binary_search(&end) {
+            ends.insert(spot, end);
+        }
+    }
+    (offsets, placed)
 }
 
 /// Maximum host byte overlap allowed between two alias-pool members that share `common`
@@ -598,7 +702,121 @@ fn allowed_overlap(common: u64, bytes_a: u64, size_a: u64, bytes_b: u64, size_b:
 
 #[cfg(test)]
 mod overlap_tests {
-    use super::allowed_overlap;
+    use super::{OverlapMode, Slot, allowed_overlap, backing_groups, common_bytes, may_overlap, overlap_mode_from, pack};
+
+    const K: usize = 1 << 10;
+    type Span = ([usize; 2], usize, usize);
+
+    fn slot(size_k: u64, address: usize) -> Slot {
+        Slot { size: size_k << 10, alignment: 64 << 10, heap: 0, address }
+    }
+
+    /// Packs members given as their console spans and host sizes (KiB) the way
+    /// `lay_out` does, under `mode`.
+    fn lay(spans: &[Vec<Span>], sizes_k: &[u64], mode: OverlapMode) -> Vec<(u64, u64)> {
+        let refs: Vec<&[Span]> = spans.iter().map(Vec::as_slice).collect();
+        let n = spans.len();
+        let mut shares = vec![vec![false; n]; n];
+        for i in 0..n {
+            for j in 0..n {
+                shares[i][j] = i != j && spans[i].iter().any(|a| spans[j].iter().any(|b| a.0 == b.0));
+            }
+        }
+        let bytes: Vec<u64> = spans.iter().map(|s| s.iter().map(|&(_, lo, hi)| (hi - lo) as u64).sum()).collect();
+        let common = common_bytes(&refs);
+        let groups = backing_groups(&refs);
+        let slots: Vec<Slot> = sizes_k.iter().enumerate().map(|(i, &k)| slot(k, 0x1000_0000 + i * 0x100_0000)).collect();
+        let (offsets, _) = pack(&slots, 1, |i, j, overlap| {
+            shares[i][j]
+                && may_overlap(mode, overlap, common[i][j], (bytes[i], slots[i].size, groups[i]), (bytes[j], slots[j].size, groups[j]))
+        });
+        offsets.iter().zip(&slots).map(|(&at, s)| (at, at + s.size)).collect()
+    }
+
+    fn overlap(a: (u64, u64), b: (u64, u64)) -> u64 {
+        a.1.min(b.1).saturating_sub(a.0.max(b.0))
+    }
+
+    /// Page `n` of the pool's physical pages.
+    fn page(n: usize) -> [usize; 2] {
+        [0, n]
+    }
+
+    #[test]
+    fn mode_parses_from_the_variable() {
+        assert_eq!(overlap_mode_from(None), OverlapMode::Limit);
+        assert_eq!(overlap_mode_from(Some("1")), OverlapMode::Limit);
+        assert_eq!(overlap_mode_from(Some(" 0 ")), OverlapMode::Pages);
+        assert_eq!(overlap_mode_from(Some("strict")), OverlapMode::Strict);
+        assert_eq!(overlap_mode_from(Some("STRICT")), OverlapMode::Strict);
+    }
+
+    #[test]
+    fn common_bytes_intersect_within_each_shared_page() {
+        let a: Vec<Span> = vec![(page(0), 0, 64 * K), (page(1), 0, 32 * K)];
+        let b: Vec<Span> = vec![(page(1), 16 * K, 64 * K), (page(2), 0, 64 * K)];
+        let c = common_bytes(&[&a, &b]);
+        assert_eq!(c[0][1], 16 * K as u64);
+        assert_eq!(c[1][0], 16 * K as u64);
+        assert_eq!(c[0][0], 0);
+    }
+
+    #[test]
+    fn limit_puts_the_overlap_where_the_console_has_none() {
+        // A: four pages; B: A's last page. On the console B can only ever
+        // write over A's last 64 KiB; on the host the limit (64 KiB) lets B
+        // sit on A's first 64 KiB, bytes the console leaves to A.
+        let a: Vec<Span> = (0..4).map(|p| (page(p), 0, 64 * K)).collect();
+        let b: Vec<Span> = vec![(page(3), 0, 64 * K)];
+        let spans = [a, b];
+        let limited = lay(&spans, &[256, 64], OverlapMode::Limit);
+        assert_eq!(limited[0], (0, 256 << 10));
+        assert_eq!(limited[1], (0, 64 << 10));
+        let strict = lay(&spans, &[256, 64], OverlapMode::Strict);
+        assert_eq!(overlap(strict[0], strict[1]), 0);
+    }
+
+    #[test]
+    fn limit_refuses_more_than_the_common_bytes() {
+        // B shares A's last page and has one of its own: 64 KiB in common,
+        // 128 KiB of overlap at offset 0 is refused; without the limit it is not.
+        let a: Vec<Span> = (0..4).map(|p| (page(p), 0, 64 * K)).collect();
+        let b: Vec<Span> = vec![(page(3), 0, 64 * K), (page(4), 0, 64 * K)];
+        let spans = [a, b];
+        let limited = lay(&spans, &[256, 128], OverlapMode::Limit);
+        assert_eq!(overlap(limited[0], limited[1]), 0);
+        let pages = lay(&spans, &[256, 128], OverlapMode::Pages);
+        assert_eq!(overlap(pages[0], pages[1]), 128 << 10);
+    }
+
+    #[test]
+    fn strict_still_shares_members_backed_alike() {
+        // Two targets the title gives the same pages and bytes, in another
+        // page order, one listing a page twice.
+        let a: Vec<Span> = vec![(page(5), 0, 64 * K), (page(6), 0, 64 * K)];
+        let b: Vec<Span> = vec![(page(6), 0, 64 * K), (page(5), 0, 32 * K), (page(5), 32 * K, 64 * K)];
+        let strict = lay(&[a, b], &[128, 128], OverlapMode::Strict);
+        assert_eq!(strict[0], strict[1]);
+    }
+
+    #[test]
+    fn strict_keeps_a_contained_member_apart() {
+        // B's bytes are all A's, but A keeps bytes B never writes.
+        let a: Vec<Span> = vec![(page(0), 0, 64 * K), (page(1), 0, 64 * K)];
+        let b: Vec<Span> = vec![(page(1), 0, 64 * K)];
+        let strict = lay(&[a, b], &[128, 64], OverlapMode::Strict);
+        assert_eq!(overlap(strict[0], strict[1]), 0);
+    }
+
+    #[test]
+    fn members_without_a_common_page_never_overlap() {
+        let a: Vec<Span> = vec![(page(0), 0, 64 * K)];
+        let b: Vec<Span> = vec![(page(1), 0, 64 * K)];
+        for mode in [OverlapMode::Pages, OverlapMode::Limit, OverlapMode::Strict] {
+            let laid = lay(&[a.clone(), b.clone()], &[64, 64], mode);
+            assert_eq!(overlap(laid[0], laid[1]), 0, "{mode:?}");
+        }
+    }
 
     #[test]
     fn allowed_overlap_scales_common_console_bytes_to_host_size() {
