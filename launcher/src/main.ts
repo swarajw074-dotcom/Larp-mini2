@@ -379,7 +379,7 @@ function refineFailureNotice(raw: string): { text: string; actions: NoticeAction
       return {
         text: `Windows ran out of virtual memory / pagefile (os error 1455): ${pf.detail} Click below to set your pagefile to System Managed, then restart Windows.`,
         actions: [
-          { label: 'Set Pagefile to System Managed', action: 'setup-apply-all', primary: true },
+          { label: 'Set Pagefile to System Managed', action: 'notice-fix-pagefile', primary: true },
           { label: 'Open PC Setup', action: 'notice-open-setup' },
           { label: 'Open Logs Folder', action: 'open-logs' },
         ],
@@ -3682,6 +3682,13 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
         await applySetupFix(id)
         await refreshSetup()
       }
+      break
+    }
+    case 'notice-fix-pagefile': {
+      // The pagefile fix alone, as its PC Setup row applies it.
+      const ok = await applySetupFix('pagefile')
+      await refreshSetup()
+      setNotice(setupResults.pagefile, !ok)
       break
     }
     case 'setup-apply-all':
