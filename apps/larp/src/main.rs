@@ -11,6 +11,7 @@ mod hooks;
 mod inspect;
 mod mips;
 mod mods;
+mod output;
 mod pieces;
 mod run;
 mod shader;

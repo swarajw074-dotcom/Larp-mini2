@@ -540,7 +540,7 @@ mod tests {
     fn config_round_trips_paths_launch_and_palette() {
         let dir = tempfile::tempdir().unwrap();
         let mut config = Config::initial(dir.path());
-        config.launch.resolution = "2560x1440".into();
+        config.launch.resolution = "5120x2880".into();
         config.launch.card_budget = Some(6144);
         config.theme.preset = "paper".into();
         config

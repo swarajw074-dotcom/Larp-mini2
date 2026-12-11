@@ -45,7 +45,7 @@ pub fn start(dir: PathBuf, game_dir: Option<PathBuf>) -> Started {
 
 /// [`start`], or with `hosted` (VODKA's change to the vendored code): only
 /// the resolution, aspect and UI patches at that size, for VODKA's own
-/// Resolution option asking for a size the title does not list (16:10).
+/// Resolution option asking for a size the title does not list (16:10, ultrawide or 5K).
 /// `uw-options.ini` is then neither read nor made, and the back-buffer
 /// block, the render-target heaps and the page pool are left to VODKA
 /// ([`options::Options::hosted`]).
@@ -93,6 +93,17 @@ pub fn settle() -> bool {
     patches::GATE.settle()
 }
 
+/// The hosted 5K and ultrawide presets require their screen, HUD and pool
+/// patches before the title runs. Older 16:10 presets keep their fallback.
+pub fn needs_verified_layout((width, height): (u32, u32)) -> bool {
+    (width, height) == (5120, 2880) || u64::from(width) * 9 > u64::from(height) * 16
+}
+
+/// Wait for the worker to finish patching the already-mapped image.
+pub fn wait_for_hosted_layout() -> bool {
+    patches::GATE.wait_for_writer(std::time::Duration::from_secs(5))
+}
+
 /// The size the UI is laid out at for a `res` output with the default
 /// `hud_scale` (4K proportions: at least 3840x2160 in both directions, so
 /// 3840x2400 at 16:10), which the Series S UI plane's target is sized to:
@@ -100,6 +111,7 @@ pub fn settle() -> bool {
 pub fn ui_size(res: (u32, u32)) -> (u32, u32) {
     let o = options::Options {
         res: Some(res),
+        hosted: true,
         ..Default::default()
     };
     patches::ui_size(&o).unwrap_or(res)

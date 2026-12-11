@@ -244,6 +244,11 @@ pub fn run(
     larp_hle::modules::placement::start();
     // The settings file before the hooks that read it.
     larp_hle::settings::load(larp_hle::runtime::title().settings_file());
+    let output = larp_hle::settings::output_size();
+    let hosted_output = output.filter(|&size| larp_ultrawide::needs_verified_layout(size));
+    if let Some(size) = hosted_output {
+        crate::output::install_tile_alignment(&hash, image.base(), size)?;
+    }
     larp_loader::report_crashes();
     larp_loader::log_crashes_to(temp.with_file_name("crashes.log"));
     larp_hle::modules::kernel::report_host_aborts();
@@ -258,7 +263,8 @@ pub fn run(
     bvh_builder(&image, &hash)?;
     crate::hooks::constant_uploads(&hash, image.base());
     crate::hooks::fence_wait(&hash, image.base());
-    crate::hooks::capacities(&hash, image.base());
+    let capacities_ready = crate::hooks::capacities(&hash, image.base());
+    anyhow::ensure!(hosted_output.is_none() || capacities_ready, "the selected resolution requires its back-buffer budget and enlarged graphics heaps");
     crate::pieces::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
     crate::hooks::stream_pager(&hash, image.base(), stream_budget.map(|mb| mb << 20)).map_err(anyhow::Error::msg)?;
     crate::mips::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
@@ -276,7 +282,8 @@ pub fn run(
     apply_denoiser_patches(&hash, image.base(), rr_at_start);
     crate::hooks::view_pool_free(&hash, image.base());
     crate::hooks::stream_band_choice(&hash, image.base());
-    crate::hooks::settings(&hash, image.base());
+    let settings_ready = crate::hooks::settings(&hash, image.base());
+    anyhow::ensure!(hosted_output.is_none() || settings_ready, "the selected resolution requires the title's settings apply hook");
     crate::hooks::first_person(&hash, image.base());
     crate::hooks::turn_limit(&hash, image.base());
     crate::hooks::population(&hash, image.base());
@@ -301,6 +308,14 @@ pub fn run(
     larp_hle::runtime::set_title_dll_loader(Box::new(move |file| {
         late.load(file, show).map_err(|e| format!("{e:#}"))
     }));
+    if let Some((w, h)) = hosted_output {
+        anyhow::ensure!(
+            larp_ultrawide::wait_for_hosted_layout(),
+            "{w}x{h} startup or HUD patches failed; see the uw: log lines"
+        );
+        let (uw, uh) = larp_ultrawide::ui_size((w, h));
+        println!("resolution     {w}x{h} hosted mode and {uw}x{uh} HUD layout ready; installed TAA2 size alignment");
+    }
     // SAFETY: imports are bound; from here on we run title code.
     let main = unsafe { Arc::new(image).spawn_main(dlls, larp_hle::modules::placement::title_thread)? };
     let code = main

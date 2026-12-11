@@ -137,7 +137,7 @@ fn mod_dirs() -> Vec<PathBuf> {
 /// Starts the built-in VI-Ultrawide ([`larp_ultrawide`]) when
 /// `LARP_ULTRAWIDE=1`, its options in `ultrawide\uw-options.ini` beside the
 /// executable; or, for a Resolution the title does not list
-/// ([`unlisted_resolution`], 16:10), only its resolution, aspect and UI
+/// ([`unlisted_resolution`], 16:10, ultrawide and 5K), only its resolution, aspect and UI
 /// patches at that size, whatever the toggle says: the ini is not used
 /// then, and the back-buffer block, heaps and page pool stay this layer's
 /// (`hooks` capacities and `backbuffer_budget`, sized from that output).
@@ -161,7 +161,7 @@ pub fn start_ultrawide(game_dir: Option<&Path>) {
     tracing::info!(res = %res, patching = started.patching, toggled, hosted = custom.is_some(), "ultrawide on");
     match custom {
         Some(_) if toggled => eprintln!(
-            "Resolution {res} is not one the title lists: its any-resolution patches (VI-Ultrawide by outcome) are on at that size; uw-options.ini is not used with a 16:10 Resolution."
+            "Resolution {res} is not one the title lists: its any-resolution patches (VI-Ultrawide by outcome) are on at that size; uw-options.ini is not used with a custom resolution."
         ),
         Some(_) => eprintln!(
             "Resolution {res} is not one the title lists: its any-resolution patches (VI-Ultrawide by outcome) are on at that size."
@@ -174,7 +174,7 @@ pub fn start_ultrawide(game_dir: Option<&Path>) {
 }
 
 /// The Resolution option's size (`LARP_RESOLUTION`) when the title's own
-/// mode list does not have it (the 16:10 sizes): those need
+/// mode list does not have it (16:10, ultrawide and 5K): those need
 /// [`larp_ultrawide`]'s any-resolution patches, which this then starts
 /// with that size whatever the Ultrawide toggle says.
 fn unlisted_resolution() -> Option<(u32, u32)> {

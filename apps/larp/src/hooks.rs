@@ -227,13 +227,15 @@ extern "system" fn wc_heap_free(allocator: u64, at: u64) -> u64 {
 /// of pages, so the table moves to memory of ours near the image and the
 /// four instructions that address it are aimed there; without that the
 /// pool keeps the console's size. Call before the title runs.
-pub fn capacities(blake3_hex: &str, base: usize) {
+pub fn capacities(blake3_hex: &str, base: usize) -> bool {
     let Some(c) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.capacities.as_ref()) else {
         tracing::warn!("hook: none for this build (capacities): the write-combined heap and the alias pool are the console's");
-        return;
+        return false;
     };
     larp_hle::title_wc_heap(base + c.wc_heap_allocator);
-    backbuffer_budget(c, base);
+    if !backbuffer_budget(c, base) {
+        return false;
+    }
     // The heap committed as it is used: both entries hooked, or the heap
     // stays the title's own commit (at the size patched below).
     let entries = [
@@ -290,7 +292,7 @@ pub fn capacities(blake3_hex: &str, base: usize) {
         Ok(table) => table,
         Err(e) => {
             tracing::warn!("hook: alias pool not enlarged: {e}");
-            return;
+            return false;
         }
     };
     // An instruction that addresses the table, aimed at `to`.
@@ -322,7 +324,7 @@ pub fn capacities(blake3_hex: &str, base: usize) {
                 let _ = unsafe { larp_loader::patch(base + rva, &new, &old) };
             }
         }
-        return;
+        return false;
     }
     let pages = c
         .alias_pages
@@ -350,6 +352,7 @@ pub fn capacities(blake3_hex: &str, base: usize) {
         ALIAS_PAGES as usize >> 4,
         c.alias_pages.len()
     );
+    heap == c.wc_heap.len() && pages == c.alias_pages.len()
 }
 
 /// The budget of the block the title's back buffers are carved from, sized
@@ -375,12 +378,19 @@ pub fn capacities(blake3_hex: &str, base: usize) {
 // shortcut: two buffers a set (the title makes three with triple buffering
 // on) of four bytes a pixel, at the size asked for (the title takes the
 // nearest of its listed modes).
-fn backbuffer_budget(c: &larp_game::hooks::Capacities, base: usize) {
+fn backbuffer_budget(c: &larp_game::hooks::Capacities, base: usize) -> bool {
     let sites = c.backbuffer_budget;
-    if let Some((w, h)) = budget_now(larp_hle::settings::output_size()) {
+    let output = larp_hle::settings::output_size();
+    if let Some((w, h)) = output.filter(|&size| larp_ultrawide::needs_verified_layout(size)) {
+        // These presets require the hosted mode and its exact budget before any
+        // title thread runs. Either failure stops startup.
+        return patch_backbuffer_budget(&sites, base, w, h);
+    }
+    if let Some((w, h)) = budget_now(output) {
         patch_backbuffer_budget(&sites, base, w, h);
     }
-    larp_hle::settings::on_output(move |w, h| patch_backbuffer_budget(&sites, base, w, h));
+    larp_hle::settings::on_output(move |w, h| { patch_backbuffer_budget(&sites, base, w, h); });
+    true
 }
 
 /// The output size to budget for before the title runs: the environment's,
@@ -413,11 +423,11 @@ fn backbuffer_budget_for(w: u32, h: u32) -> Option<u32> {
 }
 
 /// The back-buffer block's budget patched for a `w` x `h` output, once a run.
-fn patch_backbuffer_budget(sites: &[(usize, u8, u32); 2], base: usize, w: u32, h: u32) {
+fn patch_backbuffer_budget(sites: &[(usize, u8, u32); 2], base: usize, w: u32, h: u32) -> bool {
     static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    let Some(size) = backbuffer_budget_for(w, h) else { return };
+    let Some(size) = backbuffer_budget_for(w, h) else { return false };
     if DONE.swap(true, Ordering::AcqRel) {
-        return;
+        return false;
     }
     let mut patched = 0;
     for &(rva, opcode, stock) in sites {
@@ -435,6 +445,7 @@ fn patch_backbuffer_budget(sites: &[(usize, u8, u32); 2], base: usize, w: u32, h
         }
     }
     tracing::info!("hook: back-buffer block of {size:#x} bytes for a {w}x{h} output (the UI plane at 4K), {patched} of 2 budgets patched");
+    patched == sites.len()
 }
 
 /// The title's functions as they were, for the detours below, and where
@@ -2051,10 +2062,10 @@ pub fn rain_height_range(blake3_hex: &str, base: usize) {
 /// among them the frame-rate cap of `LARP_FRAME_RATE`) reach the title
 /// at its own points. Call before the title runs, after the settings are
 /// loaded.
-pub fn settings(blake3_hex: &str, base: usize) {
+pub fn settings(blake3_hex: &str, base: usize) -> bool {
     let Some(m) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.settings.as_ref()) else {
         tracing::warn!("hook: none for this build (frame_settings_mgr_apply): the title's settings are not changed");
-        return;
+        return false;
     };
     let f = &m.apply;
     // SAFETY: the table is for this exact image (its hash), mapped at `base`, and no title
@@ -2065,7 +2076,7 @@ pub fn settings(blake3_hex: &str, base: usize) {
         Ok(()) => tracing::debug!("hook: frame_settings_mgr_apply at title+{:#x} (settings)", f.rva),
         Err(e) => {
             tracing::warn!("settings: frame_settings_mgr_apply at title+{:#x} not placed: {e}; the title's settings are not changed", f.rva);
-            return;
+            return false;
         }
     }
     let f = &m.needs_update;
@@ -2094,6 +2105,7 @@ pub fn settings(blake3_hex: &str, base: usize) {
         }
     }
     larp_hle::settings::hooked(m, live);
+    true
 }
 
 /// Leaves out the darker vignette when aiming or moving fast in the image at `base` when the
@@ -2759,6 +2771,24 @@ mod backbuffer_budget_tests {
         assert_eq!(backbuffer_budget_for(1664, 936), Some(0x04E0_0000));
         assert_eq!(backbuffer_budget_for(1280, 720), Some(0x0480_0000));
         assert_eq!(backbuffer_budget_for(0, 0), None);
+    }
+
+    #[test]
+    fn hosted_preset_budgets_include_the_actual_ui_layout() {
+        for (output, ui, mib) in [
+            ((2560, 1080), (5120, 2160), 108), ((3440, 1440), (5160, 2160), 128),
+            ((3840, 1600), (5184, 2160), 136), ((3840, 1080), (7680, 2160), 162),
+            ((5120, 1440), (7680, 2160), 188), ((5120, 2160), (5120, 2160), 170),
+            ((5120, 2880), (3840, 2160), 180),
+        ] {
+            let (w, h) = output;
+            assert_eq!(larp_game::settings::output_choice(&format!("{w}x{h}")), Some(output));
+            assert!(larp_ultrawide::needs_verified_layout(output));
+            assert_eq!(larp_ultrawide::ui_size(output), ui);
+            assert_eq!(backbuffer_budget_for(w, h), Some(mib << 20));
+        }
+        assert!(!larp_ultrawide::needs_verified_layout((3840, 2400)));
+        assert!(!larp_ultrawide::needs_verified_layout((3840, 2160)));
     }
 
     #[test]

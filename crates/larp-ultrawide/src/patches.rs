@@ -496,6 +496,10 @@ fn ui_scale(w: u32, h: u32) -> f64 {
 /// K = UI size multiplier (UI drawn 1/K the size); None = leave the UI alone.
 fn hud_k(o: &Options) -> Option<f64> {
     let (rx, ry) = o.res?;
+    if o.hosted && (rx, ry) == (5120, 2880) {
+        // The title draws its HUD on a separate 3840x2160 plane at 5K.
+        return Some(3840.0 / f64::from(rx));
+    }
     // 4K proportions (ui_scale), then hud_scale on top: 0.8 = 20% smaller. The UI target
     // can't be wider or taller than 16384 (the largest 2D texture), so very wide screens get a slightly larger UI.
     let k = (ui_scale(rx, ry) / o.hud_scale.unwrap_or(1.0)).min(16384.0 / rx.max(ry) as f64);
@@ -1037,6 +1041,14 @@ impl Gate {
         self.0.store(Self::IN, std::sync::atomic::Ordering::Release);
     }
 
+    pub(crate) fn wait_for_writer(&self, timeout: std::time::Duration) -> bool {
+        let start = std::time::Instant::now();
+        while self.0.load(std::sync::atomic::Ordering::Acquire) == Self::OPEN && start.elapsed() < timeout {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        self.settle()
+    }
+
     pub(crate) fn closed(&self) -> bool {
         self.0.load(std::sync::atomic::Ordering::Acquire) == Self::CLOSED
     }
@@ -1112,9 +1124,15 @@ pub fn memory_patcher(o: Options) {
                 let mut extra = memory_only(&o, hud_at, pages_at);
                 extra.extend(lighting(&o, native, tiles::create_device as *const () as u64));
                 let extra_bad = differing(&extra, &read);
-                let list = patch_list(&o, &read).map(|mut l| {
+                let list = patch_list(&o, &read).and_then(|mut l| {
+                    // These presets commit a budget for this exact HUD layout.
+                    // A partial install could draw the HUD at a different size.
+                    if o.hosted && o.res.is_some_and(crate::needs_verified_layout) {
+                        if hud_k(&o).is_some() && hud_at.is_none() { return Err(vec![SETVP]); }
+                        if !extra_bad.is_empty() { return Err(extra_bad); }
+                    }
                     if extra_bad.is_empty() { l.extend(extra) } else { eprintln!("uw: game code differs at {}; HUD scale, menu and page pool patches left out", offsets(&extra_bad)) }
-                    l
+                    Ok(l)
                 });
                 if let Err(b) = &list && !b.is_empty() { bad = b.clone() }
                 if let Ok(list) = list {
