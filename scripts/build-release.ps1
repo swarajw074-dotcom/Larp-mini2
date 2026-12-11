@@ -33,6 +33,11 @@ if ($Help) {
     return
 }
 
+# Empty CARGO_* variables are inherited from some shells and make cargo fail to parse its
+# profile configuration. Treat them as unset for this build.
+Get-ChildItem Env: | Where-Object { $_.Name -like 'CARGO_*' -and [string]::IsNullOrEmpty($_.Value) } |
+    ForEach-Object { Remove-Item -LiteralPath "Env:$($_.Name)" -ErrorAction SilentlyContinue }
+
 function Find-Dxc {
     if ($env:DXC) {
         $command = Get-Command -Name $env:DXC -CommandType Application -ErrorAction SilentlyContinue |
@@ -92,7 +97,14 @@ function Invoke-Build([string]$Dir, [hashtable]$Env, [scriptblock]$Command) {
     } finally {
         Pop-Location
         foreach ($name in $previous.Keys) {
-            [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process')
+            # An inherited empty value is absence, not a setting: leaving it in place makes cargo
+            # fail ("environment variable CARGO_PROFILE_RELEASE" / "cannot parse integer from
+            # empty string") on the next step that does not set it.
+            if ([string]::IsNullOrEmpty($previous[$name])) {
+                Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
+            } else {
+                [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process')
+            }
         }
     }
 }
