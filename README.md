@@ -58,6 +58,8 @@ reflex = on
 
 `upscaler_mode` takes `native` (DLAA: full resolution, Series X only), `ultra quality`, `quality`, `balanced`, `performance` or `ultra performance`.
 
+`frame_generation` takes `2x` to `6x`. DLSS generates as many frames as Streamline reports for your card and frame generation model: `5x` and `6x` need an RTX 50 card and a DLSS 4.5 model (`nvngx_dlssg.dll` in `streamline\`); MFG-Unlocker on RTX 20/30/40 stays at 2×–4×; a higher value than the card allows runs at its highest. FSR runs at 2×, XeSS at up to 4×.
+
 FSR is also available for both upscaler and frame generator (`frame_generator = fsr`, `frame_generation = 2x`). The benchmark figures below count native rendered frames with frame generation disabled.
 
 ### PC Setup

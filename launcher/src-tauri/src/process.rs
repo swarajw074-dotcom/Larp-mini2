@@ -280,6 +280,20 @@ fn is_managed_larp_env(upper_name: &str) -> bool {
             .any(|key| key.eq_ignore_ascii_case(upper_name))
 }
 
+/// `LARP_XESS_FG` for the saved settings: the multiplier when XeSS generates
+/// the frames. XeSS makes at most 4x, so 5x and 6x (DLSS only) ask it for 4x.
+fn xess_fg_multiplier(saved: &Values) -> Option<&'static str> {
+    if saved.get("frame_generator").map(String::as_str) != Some("xess") {
+        return None;
+    }
+    match saved.get("frame_generation").map(String::as_str) {
+        Some("2x") => Some("2"),
+        Some("3x") => Some("3"),
+        Some("4x" | "5x" | "6x") => Some("4"),
+        _ => None,
+    }
+}
+
 fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> {
     let paths = &config.paths;
     ensure!(
@@ -389,21 +403,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
 
     let launch = &config.launch;
     let saved_settings = crate::settings::load(&paths.data_dir).unwrap_or_default();
-    let xess_fg_mult = if saved_settings
-        .get("frame_generator")
-        .map(String::as_str)
-        == Some("xess")
-    {
-        match saved_settings.get("frame_generation").map(String::as_str) {
-            Some("2x") => Some("2"),
-            Some("3x") => Some("3"),
-            Some("4x") => Some("4"),
-            _ => None,
-        }
-    } else {
-        None
-    };
-    if let Some(mult) = xess_fg_mult {
+    if let Some(mult) = xess_fg_multiplier(&saved_settings) {
         child.env("LARP_XESS_FG", mult);
     } else if let Some(mfg) =
         resolve_mfg_unlocker(root, &paths.game_dir, launch, streamline_dir.is_some())?
@@ -1117,6 +1117,24 @@ mod tests {
             env[std::ffi::OsStr::new("LARP_DLSS_INT8_DIR")],
             Some(runtime.as_os_str())
         );
+    }
+
+    #[test]
+    fn xess_frame_generation_is_held_to_4x() {
+        let saved = |generator: &str, generation: &str| -> Values {
+            [("frame_generator", generator), ("frame_generation", generation)]
+                .into_iter()
+                .map(|(key, value)| (key.to_owned(), value.to_owned()))
+                .collect()
+        };
+        assert_eq!(xess_fg_multiplier(&saved("xess", "2x")), Some("2"));
+        assert_eq!(xess_fg_multiplier(&saved("xess", "3x")), Some("3"));
+        assert_eq!(xess_fg_multiplier(&saved("xess", "4x")), Some("4"));
+        assert_eq!(xess_fg_multiplier(&saved("xess", "5x")), Some("4"));
+        assert_eq!(xess_fg_multiplier(&saved("xess", "6x")), Some("4"));
+        assert_eq!(xess_fg_multiplier(&saved("xess", "default")), None);
+        assert_eq!(xess_fg_multiplier(&saved("dlss", "6x")), None);
+        assert_eq!(xess_fg_multiplier(&Values::new()), None);
     }
 
     #[test]

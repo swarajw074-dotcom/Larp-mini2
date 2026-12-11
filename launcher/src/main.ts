@@ -112,6 +112,8 @@ const TITLE_CASE: Values = {
   '2x': '2×',
   '3x': '3×',
   '4x': '4×',
+  '5x': '5×',
+  '6x': '6×',
   low: 'Low',
   medium: 'Medium',
   high: 'High',
@@ -253,16 +255,31 @@ function isIntelGpu(): boolean {
   return Boolean(hardware?.gpu && /\bintel\b|\barc\b/i.test(hardware.gpu))
 }
 
+/** The most a frame generator other than DLSS gives on this GPU (`null`: DLSS, capped by the game itself). */
+function frameGenerationCap(gen: string): '2x' | '4x' | null {
+  if (gen === 'fsr' || (gen === 'xess' && !isIntelGpu())) return '2x'
+  if (gen === 'xess') return '4x'
+  return null
+}
+
+/** The multipliers above `cap`. */
+function multipliersAbove(cap: '2x' | '4x'): string[] {
+  return cap === '2x' ? ['3x', '4x', '5x', '6x'] : ['5x', '6x']
+}
+
 function frameGenerationOptions(): SegmentedOption[] {
   const gen = settingValue('frame_generator')
-  const xessNonIntel = gen === 'xess' && !isIntelGpu()
-  const fsrOnly2x = gen === 'fsr'
-  if (!xessNonIntel && !fsrOnly2x) return segmentedTitleControls.frame_generation
-  const reason = fsrOnly2x
-    ? 'FSR Frame Generation supports 2× only.'
-    : 'Intel XeSS Frame Generation runs at 2× on NVIDIA/AMD GPUs (3×/4× require Intel Arc).'
+  const cap = frameGenerationCap(gen)
+  if (!cap) return segmentedTitleControls.frame_generation
+  const reason =
+    gen === 'fsr'
+      ? 'FSR Frame Generation supports 2× only.'
+      : cap === '2x'
+        ? 'Intel XeSS Frame Generation runs at 2× on NVIDIA/AMD GPUs (3×/4× require Intel Arc).'
+        : 'Intel XeSS Frame Generation goes up to 4× (5×/6× are DLSS only).'
+  const above = multipliersAbove(cap)
   return segmentedTitleControls.frame_generation.map(opt =>
-    opt.value === '3x' || opt.value === '4x' ? { ...opt, disabled: true, title: reason } : opt,
+    above.includes(opt.value) ? { ...opt, disabled: true, title: reason } : opt,
   )
 }
 
@@ -548,13 +565,12 @@ function saveTitleSetting(key: string, nextValue: string, label?: string, deboun
   else values[key] = nextValue
   pendingSettingWrites[key] = nextValue
 
-  // Clamp 3x/4x down to 2x when switching to a generator that caps this GPU at 2x.
-  if (key === 'frame_generator' && (nextValue === 'fsr' || (nextValue === 'xess' && !isIntelGpu()))) {
-    const fg = settingValue('frame_generation')
-    if (fg === '3x' || fg === '4x') {
-      values.frame_generation = '2x'
-      pendingSettingWrites.frame_generation = '2x'
-    }
+  // Clamp the multiplier down when switching to a generator that caps this GPU
+  // lower: 2x for FSR and for XeSS on NVIDIA/AMD, 4x for XeSS on Intel Arc.
+  const cap = key === 'frame_generator' ? frameGenerationCap(nextValue) : null
+  if (cap && multipliersAbove(cap).includes(settingValue('frame_generation'))) {
+    values.frame_generation = cap
+    pendingSettingWrites.frame_generation = cap
   }
 
   const readable = label ?? definitions.get(key)?.label ?? key
