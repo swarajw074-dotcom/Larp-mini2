@@ -321,7 +321,8 @@ mod sampler {
     use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
     use std::time::{Duration, Instant};
 
-    use super::super::{Band, CornerOutput, Panel, Place as OverlayPlace, Prepared, Row, Span, Tone, mark_shown, prepare_corner};
+    use super::super::i18n::{fill, t};
+    use super::super::{Band, CornerOutput, Panel, Place as OverlayPlace, Prepared, Row, Span, Tone, columns, mark_shown, prepare_corner};
     use crate::hostmem::{Place, Pool};
     use super::{BUSY, COPIED, Ordering, PRESENTS, Size, TOGGLES, toggles};
 
@@ -567,7 +568,7 @@ mod sampler {
     /// A span that ends at the panel's right edge.
     fn right(text: impl Into<String>, tone: Tone) -> Span {
         let text = text.into();
-        span(COLUMNS.saturating_sub(text.chars().count() as u16), text, tone)
+        span(COLUMNS.saturating_sub(columns(&text)), text, tone)
     }
 
     /// A row of a label at the left and its value at the right.
@@ -632,10 +633,13 @@ mod sampler {
         let other = super::super::other_rgb();
         let unnamed_c = super::super::unnamed_rgb();
         let a = crate::hostmem::now();
-        let mut parts: Vec<(&str, u64, [u8; 3])> =
-            a.largest(Place::Card).into_iter().map(|(p, bytes)| (p.name(), bytes, colour(p))).collect();
+        let mut parts: Vec<(&str, u64, [u8; 3])> = a
+            .largest(Place::Card)
+            .into_iter()
+            .map(|(p, bytes)| (t(&format!("pool.{}", p.name()), p.name()), bytes, colour(p)))
+            .collect();
         if a.free[Place::Card as usize] > 0 {
-            parts.push(("heaps' free space", a.free[Place::Card as usize], free));
+            parts.push((t("perf.heapsFree", "heaps' free space"), a.free[Place::Card as usize], free));
         }
         parts.sort_by_key(|&(_, bytes, _)| std::cmp::Reverse(bytes));
         let named = a.total(Place::Card);
@@ -650,12 +654,12 @@ mod sampler {
         rows.push(meter(stacked, Some(share(budget)), 4));
         if unnamed > 0 {
             let at = parts.iter().position(|p| p.1 < unnamed).unwrap_or(parts.len());
-            parts.insert(at, ("named by no pool", unnamed, unnamed_c));
+            parts.insert(at, (t("perf.unnamed", "named by no pool"), unnamed, unnamed_c));
         }
         let small: u64 = parts.iter().filter(|p| p.1 < ROW_LEAST).map(|p| p.1).sum();
         parts.retain(|p| p.1 >= ROW_LEAST);
         if small > 0 {
-            parts.push(("the smaller ones", small, other));
+            parts.push((t("perf.smaller", "the smaller ones"), small, other));
         }
         for (name, bytes, c) in parts {
             // The remainder's name in the panel's dim tone: its colour is
@@ -664,6 +668,44 @@ mod sampler {
             let spans = vec![span(0, name, tone), right(size(bytes), Tone::Text)];
             rows.push(Row { band: Band::Plain, spans });
             rows.push(meter(vec![(share(bytes), c)], None, 2));
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use crate::overlay::i18n::{Lang, fill, in_lang, strings};
+        use crate::overlay::columns_in;
+        use super::COLUMNS;
+
+        /// The Chinese labels of the panel's rows leave room for the
+        /// values beside them, each at the widest it can be.
+        #[test]
+        fn the_translated_labels_leave_room_for_their_values() {
+            for lang in [Lang::ZhCn, Lang::ZhTw] {
+                let label = |key: &str| in_lang(lang, key, "").to_owned();
+                let mut rows = vec![
+                    (label("perf.low1"), "999 fps 9999.9 ms".to_owned()),
+                    (label("perf.low01"), "999 fps 9999.9 ms".to_owned()),
+                    (label("perf.longest"), "999 fps 9999.9 ms".to_owned()),
+                    (label("perf.busiest"), "100%".to_owned()),
+                    (label("perf.shared"), "99.9 / 99.9 GB".to_owned()),
+                    (label("perf.pipelines"), "999".to_owned()),
+                    (
+                        label("perf.compiling"),
+                        fill(in_lang(lang, "perf.compilingNow", ""), &[("making", &999), ("queued", &999)]),
+                    ),
+                ];
+                for &(key, name) in strings(lang) {
+                    if key.starts_with("pool.") || matches!(key, "perf.heapsFree" | "perf.unnamed" | "perf.smaller") {
+                        rows.push((name.to_owned(), "99.9 GB".to_owned()));
+                    }
+                }
+                for (label, value) in rows {
+                    assert!(!label.is_empty(), "{lang:?} has a row without a label");
+                    let taken = columns_in(lang, &label) + 1 + columns_in(lang, &value);
+                    assert!(taken <= COLUMNS, "{lang:?} {label} | {value}: {taken} columns");
+                }
+            }
         }
     }
 
@@ -711,10 +753,11 @@ mod sampler {
             }
             let mut rows = vec![Row { band: Band::Head, spans: head }];
             if Size::of(self.toggles) == Size::Simple {
+                let label = t("perf.low1", "1% low");
                 if let Some([one, _, _]) = super::frame_lows(self.minute.iter().copied()) {
-                    rows.push(line("1% low", rate_and_time(one), Tone::Value));
+                    rows.push(line(label, rate_and_time(one), Tone::Value));
                 } else {
-                    rows.push(line("1% low", "-", Tone::Dim));
+                    rows.push(line(label, "-", Tone::Dim));
                 }
                 return Panel { columns: COLUMNS, rows };
             }
@@ -740,27 +783,45 @@ mod sampler {
             // The last minute's frames: the slowest hundredth and the
             // slowest thousandth of them, each as the mean of those
             // frames' times (at least one frame), and the longest.
-            if let Some([one, tenth, longest]) = super::frame_lows(self.minute.iter().copied()) {
-                rows.push(line("1% low", rate_and_time(one), Tone::Value));
-                rows.push(line("0.1% low", rate_and_time(tenth), Tone::Value));
-                rows.push(line("longest", rate_and_time(longest), Tone::Dim));
+            let lows = [
+                (t("perf.low1", "1% low"), 0),
+                (t("perf.low01", "0.1% low"), 1),
+                (t("perf.longest", "longest"), 2),
+            ];
+            if let Some(frames) = super::frame_lows(self.minute.iter().copied()) {
+                for (label, which) in lows {
+                    let tone = if which == 2 { Tone::Dim } else { Tone::Value };
+                    rows.push(line(label, rate_and_time(frames[which]), tone));
+                }
             } else {
-                for label in ["1% low", "0.1% low", "longest"] {
+                for (label, _) in lows {
                     rows.push(line(label, "-", Tone::Dim));
                 }
             }
             // The card's last second, from the frame line.
             let [busy, copied] = [&BUSY, &COPIED].map(|v| f32::from_bits(v.load(Ordering::Relaxed)));
             if !busy.is_nan() {
-                rows.push(line("GPU", format!("{busy:.0}%  {copied:.0} MB/frame"), Tone::Value));
+                let value = fill(
+                    t("perf.gpu", "{busy}%  {copied} {unit}"),
+                    &[
+                        ("busy", &format!("{busy:.0}")),
+                        ("copied", &format!("{copied:.0}")),
+                        ("unit", &t("perf.mbPerFrame", "MB/frame")),
+                    ],
+                );
+                rows.push(line("GPU", value, Tone::Value));
             }
             // The processors: this process's share of all of them, and the
             // whole PC's (near 100% the PC is the limit, not the card).
             if let Some((own, pc, busiest)) = super::cpu_percent() {
                 let tone = if pc >= 90.0 { Tone::Fixed } else { Tone::Value };
-                rows.push(line("CPU", format!("{own:.0}%  PC {pc:.0}%"), tone));
+                let value = fill(
+                    t("perf.cpu", "{own}%  PC {pc}%"),
+                    &[("own", &format!("{own:.0}")), ("pc", &format!("{pc:.0}"))],
+                );
+                rows.push(line("CPU", value, tone));
                 let tone = if busiest >= 90.0 { Tone::Fixed } else { Tone::Value };
-                rows.push(line("busiest thread", format!("{busiest:.0}%"), tone));
+                rows.push(line(t("perf.busiest", "busiest thread"), format!("{busiest:.0}%"), tone));
             }
             // Memory: the process's private memory in the PC's physical
             // memory (`crate::host::private_resident`); the card's own memory in
@@ -775,16 +836,19 @@ mod sampler {
                 rows.push(line("VRAM", format!("{:.1} / {:.1} / {:.1} GB", gb(g[0][1]), gb(target), gb(g[0][0])), over(g[0])));
                 memory(&mut rows, g[0][0], g[0][1]);
                 if g[1][1] >= 1 << 29 {
-                    rows.push(line("shared", format!("{:.1} / {:.1} GB", gb(g[1][1]), gb(g[1][0])), over(g[1])));
+                    let value = format!("{:.1} / {:.1} GB", gb(g[1][1]), gb(g[1][0]));
+                    rows.push(line(t("perf.shared", "shared"), value, over(g[1])));
                 }
             }
             // Host pipelines made and loaded so far; and, while any is being
             // made, those being made now and those queued behind them (the
             // queue's count holds both).
             let [made, loaded, making, waiting] = crate::pipeline::host_counts();
-            rows.push(line("pipelines", format!("{}", made + loaded), Tone::Value));
+            rows.push(line(t("perf.pipelines", "pipelines"), format!("{}", made + loaded), Tone::Value));
             if waiting > 0 {
-                rows.push(line("compiling", format!("{making} now, {} queued", waiting.saturating_sub(making)), Tone::Fixed));
+                let queued = waiting.saturating_sub(making);
+                let value = fill(t("perf.compilingNow", "{making} now, {queued} queued"), &[("making", &making), ("queued", &queued)]);
+                rows.push(line(t("perf.compiling", "compiling"), value, Tone::Fixed));
             }
             Panel { columns: COLUMNS, rows }
         }

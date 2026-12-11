@@ -150,20 +150,24 @@ pub fn set(mode: Mode) {
 
 /// For the settings menu: how the mode stands now.
 pub fn status() -> String {
+    use crate::overlay::i18n::{fill, t};
+
     let wanted = WANTED.load(Relaxed);
     if crate::xefg::on() && !reflex_with_xefg() {
         return if wanted != Mode::Off as u8 {
-            "Paused while XeSS frame generation uses Intel XeLL.".to_owned()
+            t("status.reflex.paused", "Paused while XeSS frame generation uses Intel XeLL.").to_owned()
         } else {
             String::new()
         };
     }
     if GIVEN.load(Relaxed) != wanted {
-        return "Given to the driver at the title's next frame.".to_owned();
+        return t("status.reflex.givenNext", "Given to the driver at the title's next frame.").to_owned();
     }
     match API.get() {
-        Some(Err(why)) if wanted != Mode::Off as u8 => format!("Not there: {why}."),
-        _ if wanted != Mode::Off as u8 && !ACTIVE.load(Relaxed) => "The driver refused the mode.".to_owned(),
+        Some(Err(why)) if wanted != Mode::Off as u8 => fill(t("status.notThere", "Not there: {why}."), &[("why", why)]),
+        _ if wanted != Mode::Off as u8 && !ACTIVE.load(Relaxed) => {
+            t("status.reflex.refused", "The driver refused the mode.").to_owned()
+        }
         _ => String::new(),
     }
 }

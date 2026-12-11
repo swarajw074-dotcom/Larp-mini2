@@ -563,20 +563,30 @@ pub(crate) fn record_from(
 
 /// For the settings menu: which sharpener runs, or why none.
 pub fn status() -> String {
+    use crate::overlay::i18n::{fill, t};
+
+    let filter = mode().label();
     if strength() <= 0.0 {
-        return format!("Off (DLSS filter: {}).", mode().label());
+        return fill(t("status.sharpen.off", "Off (DLSS filter: {filter})."), &[("filter", &filter)]);
     }
     if let Some(why) = GIVEN_UP.get() {
-        return format!("{} failed: {why}.", mode().label());
+        return fill(t("status.sharpen.failed", "{filter} failed: {why}."), &[("filter", &filter), ("why", why)]);
     }
     match crate::dlss::upscaler() {
         crate::dlss::DLSS if LAST_DLSS.load(Relaxed) != 0 => {
-            let space = if HDR.load(Relaxed) { "linear HDR" } else { "SDR" };
-            format!("{} on DLSS's picture ({space}).", mode().label())
+            let space = if HDR.load(Relaxed) {
+                t("status.sharpen.linearHdr", "linear HDR")
+            } else {
+                t("status.sharpen.sdr", "SDR")
+            };
+            fill(
+                t("status.sharpen.dlssSpace", "{filter} on DLSS's picture ({space})."),
+                &[("filter", &filter), ("space", &space)],
+            )
         }
-        crate::dlss::DLSS => format!("{} on DLSS's picture.", mode().label()),
-        crate::dlss::FSR => "FSR's own sharpening (RCAS).".to_owned(),
-        _ => "The title's own upscaler is not sharpened.".to_owned(),
+        crate::dlss::DLSS => fill(t("status.sharpen.dlss", "{filter} on DLSS's picture."), &[("filter", &filter)]),
+        crate::dlss::FSR => t("status.sharpen.fsr", "FSR's own sharpening (RCAS).").to_owned(),
+        _ => t("status.sharpen.title", "The title's own upscaler is not sharpened.").to_owned(),
     }
 }
 

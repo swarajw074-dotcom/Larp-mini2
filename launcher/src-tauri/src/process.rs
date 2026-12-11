@@ -243,6 +243,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_STREAMLINE_DIR",
     "LARP_MNK_BINDINGS",
     "LARP_OVERLAY_THEME",
+    "LARP_OVERLAY_LANG",
     "LARP_XESS_FG",
     "LARP_MFG_UNLOCKER",
     "LARP_DLSS_PRESET",
@@ -386,6 +387,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         child.env("LARP_MNK_BINDINGS", bindings);
     }
     child.env("LARP_OVERLAY_THEME", overlay_theme_env(&config.theme));
+    child.env("LARP_OVERLAY_LANG", &config.language);
 
     let launch = &config.launch;
     let saved_settings = crate::settings::load(&paths.data_dir).unwrap_or_default();
@@ -1223,6 +1225,7 @@ mod tests {
             },
             ..Default::default()
         };
+        config.language = "zh-CN".into();
         let launch = &mut config.launch;
         launch.resolution = "1920x1080".into();
         launch.dlss_preset = "k".into();
@@ -1243,6 +1246,10 @@ mod tests {
             .map(|(key, _)| key.to_string_lossy().to_ascii_uppercase())
             .filter(|key| key.starts_with("LARP_"))
             .collect();
+        assert_eq!(
+            child.get_envs().find(|(key, _)| *key == "LARP_OVERLAY_LANG").and_then(|(_, value)| value),
+            Some(std::ffi::OsStr::new("zh-CN"))
+        );
         for key in ["LARP_RESOLUTION", "LARP_NO_TEARING", "LARP_MIP_BIAS", "LARP_KEPT_MIPS_MB", "LARP_DSTORAGE_CACHE_GB"] {
             assert!(set.iter().any(|k| k == key), "{key} not set by the test launch");
         }

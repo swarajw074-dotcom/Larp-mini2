@@ -1105,6 +1105,12 @@ select:disabled {
   color: var(--fg-subtle);
 }
 
+:root[lang="zh-CN"] .setting-desc,
+:root[lang="zh-TW"] .setting-desc {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
 .setting-control-cell.wide {
   width: 232px;
 }
@@ -1457,6 +1463,15 @@ select:disabled {
 }
 
 .runtimes-summary-top .card-title {
+  white-space: nowrap;
+}
+
+html[lang="zh-CN"] .runtimes-summary-top {
+  flex-wrap: wrap;
+}
+
+html[lang="zh-CN"] .runtimes-summary-top .readiness-pill {
+  flex-shrink: 0;
   white-space: nowrap;
 }
 
