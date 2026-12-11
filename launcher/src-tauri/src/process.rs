@@ -339,7 +339,21 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         return Ok(child);
     }
 
-    config::validate_path("bindings", &paths.bindings)?;
+    // A saved bindings path whose file is gone (moved game folder, deleted ini) must not block
+    // Play (#311): fall back to the default bindings location below instead.
+    let saved_bindings = if paths.bindings.as_os_str().is_empty() {
+        None
+    } else if paths.bindings.is_file() {
+        config::validate_path("bindings", &paths.bindings)
+            .context("Key bindings file (Settings -> Keybinds)")?;
+        Some(paths.bindings.clone())
+    } else {
+        eprintln!(
+            "key bindings file {} is missing; using the default bindings location",
+            paths.bindings.display()
+        );
+        None
+    };
     let data = config::data_dir(&paths.data_dir)?;
     child.env("LARP_DATA_DIR", data);
     let dlss_dir = resolve_runtime_dir(root, &paths.game_dir, "dlss", "nvngx_dlss.dll")
@@ -363,8 +377,8 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if let Some(ref dir) = streamline_dir {
         child.env("LARP_STREAMLINE_DIR", dir);
     }
-    let bindings_file = if !paths.bindings.as_os_str().is_empty() {
-        Some(paths.bindings.clone())
+    let bindings_file = if saved_bindings.is_some() {
+        saved_bindings
     } else {
         let candidate = paths.game_dir.join("bindings.ini");
         if candidate.is_file() {
