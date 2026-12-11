@@ -233,49 +233,91 @@ pub fn normalize_key(token: &str) -> Result<String> {
     {
         return Ok(format!("Num{rest}"));
     }
+    // The game's punctuation names (it writes them when a key is rebound in
+    // game, F10): kept as virtual key codes, as the Controls tab records them.
+    if let Some(code) = punctuation_vk(&upper) {
+        return Ok(format!("0x{code:02X}"));
+    }
+    // Every name the game reads (crates/larp-hle gameinput/mnk.rs `key`).
     let named = match upper.as_str() {
-        "MOUSE1" | "LMB" => "Mouse1",
-        "MOUSE2" | "RMB" => "Mouse2",
+        "MOUSE1" | "LMB" | "LEFTMOUSE" => "Mouse1",
+        "MOUSE2" | "RMB" | "RIGHTMOUSE" => "Mouse2",
         "MOUSE3" | "MMB" => "Mouse3",
         "MOUSE4" | "MB4" | "XBUTTON1" => "Mouse4",
         "MOUSE5" | "MB5" | "XBUTTON2" => "Mouse5",
         "WHEELUP" => "WheelUp",
         "WHEELDOWN" => "WheelDown",
-        "BACKSPACE" | "BKSP" => "Backspace",
+        "BACKSPACE" | "BKSP" | "BACK" => "Backspace",
         "TAB" => "Tab",
         "ENTER" | "RETURN" => "Enter",
         "SHIFT" => "Shift",
-        "LSHIFT" => "LShift",
-        "RSHIFT" => "RShift",
+        "LSHIFT" | "LEFT_SHIFT" | "LEFTSHIFT" => "LShift",
+        "RSHIFT" | "RIGHT_SHIFT" | "RIGHTSHIFT" => "RShift",
         "CTRL" | "CONTROL" => "Ctrl",
-        "LCTRL" => "LCtrl",
-        "RCTRL" => "RCtrl",
-        "ALT" => "Alt",
-        "LALT" => "LAlt",
-        "RALT" => "RAlt",
+        "LCTRL" | "LCONTROL" | "LEFT_CTRL" | "LEFTCTRL" => "LCtrl",
+        "RCTRL" | "RCONTROL" | "RIGHT_CTRL" | "RIGHTCTRL" => "RCtrl",
+        "ALT" | "MENU" => "Alt",
+        "LALT" | "LMENU" | "LEFT_ALT" | "LEFTALT" => "LAlt",
+        "RALT" | "RMENU" | "RIGHT_ALT" | "RIGHTALT" => "RAlt",
         "CAPSLOCK" | "CAPS" => "CapsLock",
         "ESC" | "ESCAPE" => "Esc",
-        "SPACE" => "Space",
+        "SPACE" | "SPACEBAR" => "Space",
         "PAGEUP" | "PGUP" => "PageUp",
         "PAGEDOWN" | "PGDN" => "PageDown",
         "END" => "End",
         "HOME" => "Home",
         "INSERT" | "INS" => "Insert",
         "DELETE" | "DEL" => "Delete",
-        "LEFT" => "Left",
-        "UP" => "Up",
-        "RIGHT" => "Right",
-        "DOWN" => "Down",
+        "LEFT" | "ARROW_LEFT" => "Left",
+        "UP" | "ARROW_UP" => "Up",
+        "RIGHT" | "ARROW_RIGHT" => "Right",
+        "DOWN" | "ARROW_DOWN" => "Down",
         _ => bail!("Unsupported key binding: {trimmed}"),
     };
     Ok(named.to_owned())
 }
+
+/// The virtual key code of a punctuation key by the game's name for it.
+fn punctuation_vk(upper: &str) -> Option<u8> {
+    Some(match upper {
+        "SEMICOLON" => 0xBA,
+        "EQUALS" | "PLUS" => 0xBB,
+        "COMMA" => 0xBC,
+        "MINUS" => 0xBD,
+        "PERIOD" | "DOT" => 0xBE,
+        "SLASH" => 0xBF,
+        "GRAVE" | "TILDE" => 0xC0,
+        "LBRACKET" => 0xDB,
+        "BACKSLASH" => 0xDC,
+        "RBRACKET" => 0xDD,
+        "QUOTE" | "APOSTROPHE" => 0xDE,
+        _ => return None,
+    })
+}
+
+/// Older action names the game still reads.
+const ACTION_ALIASES: &[(&str, &str)] = &[
+    ("quick_throw", "QuickThrow"),
+    ("switch_shoulder", "SwitchShoulder"),
+    ("vehicle_aim", "VehicleAim"),
+    ("aircraft_yaw_left", "AircraftYawLeft"),
+    ("YawLeft", "AircraftYawLeft"),
+    ("aircraft_yaw_right", "AircraftYawRight"),
+    ("YawRight", "AircraftYawRight"),
+    ("right_stick_mouse", "RightStickMouse"),
+];
 
 fn canonical_action(name: &str) -> Option<&'static str> {
     ACTION_KEYS
         .iter()
         .copied()
         .find(|candidate| candidate.eq_ignore_ascii_case(name))
+        .or_else(|| {
+            ACTION_ALIASES
+                .iter()
+                .find(|(alias, _)| alias.eq_ignore_ascii_case(name))
+                .map(|&(_, action)| action)
+        })
 }
 
 pub fn parse(text: &str) -> Result<Bindings> {
@@ -300,7 +342,8 @@ pub fn parse(text: &str) -> Result<Bindings> {
     let mut seen_actions = std::collections::HashSet::<&'static str>::new();
     for (idx, raw_line) in text.lines().enumerate() {
         let line = raw_line.split('#').next().unwrap_or("").trim();
-        if line.is_empty() {
+        // `[section]` headers of older files mean nothing to the game either.
+        if line.is_empty() || (line.starts_with('[') && line.ends_with(']')) {
             continue;
         }
         let line_no = idx + 1;
@@ -322,7 +365,7 @@ pub fn parse(text: &str) -> Result<Bindings> {
             b.sensitivity = parsed;
             continue;
         }
-        if key.eq_ignore_ascii_case("AimSensitivity") {
+        if key.eq_ignore_ascii_case("AimSensitivity") || key.eq_ignore_ascii_case("MouseSensitivity") {
             let parsed: f32 = val
                 .parse()
                 .ok()
@@ -352,23 +395,23 @@ pub fn parse(text: &str) -> Result<Bindings> {
                 .to_owned();
             continue;
         }
-        if key.eq_ignore_ascii_case("KeyboardDriving") {
+        if key.eq_ignore_ascii_case("KeyboardDriving") || key.eq_ignore_ascii_case("keyboard_driving") {
             b.keyboard_driving = parse_flag(val)
                 .with_context(|| format!("bindings.ini line {line_no}: invalid KeyboardDriving"))?;
             continue;
         }
-        if key.eq_ignore_ascii_case("VehicleAutoCenter") {
+        if key.eq_ignore_ascii_case("VehicleAutoCenter") || key.eq_ignore_ascii_case("vehicle_auto_center") {
             b.vehicle_auto_center = normalize_auto_center(val)
                 .with_context(|| format!("bindings.ini line {line_no}: invalid VehicleAutoCenter"))?
                 .to_owned();
             continue;
         }
-        if key.eq_ignore_ascii_case("NativeActions") {
+        if key.eq_ignore_ascii_case("NativeActions") || key.eq_ignore_ascii_case("native_actions") {
             b.native_actions = parse_flag(val)
                 .with_context(|| format!("bindings.ini line {line_no}: invalid NativeActions"))?;
             continue;
         }
-        if key.eq_ignore_ascii_case("WheelWeaponSwitch") {
+        if key.eq_ignore_ascii_case("WheelWeaponSwitch") || key.eq_ignore_ascii_case("wheel_weapon_switch") {
             b.wheel_weapon_switch = parse_flag(val)
                 .with_context(|| format!("bindings.ini line {line_no}: invalid WheelWeaponSwitch"))?;
             continue;
@@ -379,8 +422,9 @@ pub fn parse(text: &str) -> Result<Bindings> {
                 .to_owned();
             continue;
         }
+        // The game skips keys it does not know (older or misspelled lines).
         let Some(action) = canonical_action(key) else {
-            bail!("bindings.ini line {line_no}: unknown binding '{key}'");
+            continue;
         };
         seen_actions.insert(action);
         let entry = b.keys.entry(action.to_owned()).or_default();
@@ -603,5 +647,37 @@ mod tests {
         assert!(normalize_key("0x00").is_err());
         assert!(normalize_key("0xFF").is_err());
         assert!(normalize_key("NotAKey").is_err());
+    }
+
+    #[test]
+    fn reads_what_the_game_writes() {
+        // Every name the game's `vk_name` writes after an in-game (F10) rebind.
+        for name in [
+            "Mouse1", "Mouse5", "WheelUp", "Backspace", "LShift", "RCtrl", "LAlt", "CapsLock", "Esc",
+            "PageUp", "Insert", "Num0", "F12", "Semicolon", "Equals", "Comma", "Minus", "Period",
+            "Slash", "Grave", "LBracket", "Backslash", "RBracket", "Quote", "0x7C",
+        ] {
+            assert!(normalize_key(name).is_ok(), "{name}");
+        }
+        assert_eq!(normalize_key("Comma").unwrap(), "0xBC");
+        assert_eq!(normalize_key("tilde").unwrap(), "0xC0");
+        assert_eq!(normalize_key("LBracket").unwrap(), "0xDB");
+        assert_eq!(normalize_key("Quote").unwrap(), "0xDE");
+        assert_eq!(normalize_key("LeftMouse").unwrap(), "Mouse1");
+        assert_eq!(normalize_key("Spacebar").unwrap(), "Space");
+        assert_eq!(normalize_key("LControl").unwrap(), "LCtrl");
+        assert_eq!(normalize_key("arrow_up").unwrap(), "Up");
+
+        // An older file: a section header, an unknown key and old names, as the game reads it.
+        let legacy = "[Controls]\nMouseSensitivity = 0.002\nUnknownLegacyKey = 123\n\
+                      YawLeft = Z\nquick_throw = Grave\nA = Shift, Comma\nLookUp = I\n";
+        let parsed = parse(legacy).expect("legacy ini should parse");
+        assert_eq!(parsed.aim_sensitivity, 0.002);
+        assert_eq!(parsed.keys["AircraftYawLeft"], vec!["Z"]);
+        assert_eq!(parsed.keys["QuickThrow"], vec!["0xC0"]);
+        assert_eq!(parsed.keys["A"], vec!["Shift", "0xBC"]);
+        assert_eq!(parsed.keys["LookUp"], vec!["I"]);
+        assert!(parse("A = NotAKey\n").is_err());
+        assert!(parse("just text\n").is_err());
     }
 }
