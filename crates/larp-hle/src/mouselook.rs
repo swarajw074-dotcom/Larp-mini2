@@ -108,10 +108,10 @@ static INVERT_Y: AtomicBool = AtomicBool::new(false);
 static CAPTURED: AtomicBool = AtomicBool::new(false);
 static RIGHT_STICK_OVERRIDE: AtomicBool = AtomicBool::new(false);
 static STICK_ROUTED: AtomicBool = AtomicBool::new(false);
-/// True when `look_pull` ran with camera look disabled on the `LookInputBlock`
-/// itself (`[block + 0x34c] == 0` or zero look scale `[block + 0x20/+0x30]`),
-/// meaning the game is running a camera-locked interaction/minigame while still
-/// calling `look_pull` every frame.
+/// True when every `LookInputBlock` `look_pull` ran on in an engine tick had
+/// camera look disabled (`[block + 0x34c] == 0` or zero look scale
+/// `[block + 0x20/+0x30]`; see [`TickLock`]), meaning the game is running a
+/// camera-locked interaction/minigame while still calling `look_pull` every frame.
 static LOOK_LOCKED_BY_BLOCK: AtomicBool = AtomicBool::new(false);
 static RAW_DELTA: AtomicPair = AtomicPair::new();
 static STICK_DELTA: AtomicPair = AtomicPair::new();
@@ -225,7 +225,7 @@ unsafe extern "C" fn look_returned(_rax: u64, slot: *mut u64) {
     // `0x140a050a6` zeroes heading/pitch when `[block + 0x34c] == 0`, and
     // `0x140e4e51a`/`0x140e4e52c` multiply heading/pitch by `[block + 0x20..+0x28]`
     // and `[block + 0x30..+0x38]`. When disabled, never inject 1:1 mouse deltas
-    // and signal `camera_locked_for_minigame()` so mouse routes to the right stick.
+    // into this block.
     let block_locked = unsafe {
         let count = (block as *const u8).add(0x34c).cast::<u32>().read_unaligned();
         let s20 = (block as *const u8).add(0x20).cast::<f32>().read_unaligned();
@@ -234,17 +234,6 @@ unsafe extern "C" fn look_returned(_rax: u64, slot: *mut u64) {
         let s34 = (block as *const u8).add(0x34).cast::<f32>().read_unaligned();
         count == 0 || (s20 == 0.0 && s24 == 0.0) || (s30 == 0.0 && s34 == 0.0)
     };
-    let was_locked = LOOK_LOCKED_BY_BLOCK.swap(block_locked, Ordering::Relaxed);
-    if block_locked != was_locked {
-        tracing::info!(
-            locked = block_locked,
-            "mouse aiming: LookInputBlock camera-look lock state changed"
-        );
-    }
-    if block_locked {
-        RAW_DELTA.clear();
-        return;
-    }
 
     let base = BASE.load(Ordering::Relaxed);
     // SAFETY: `ENGINE_TIME_MS` lies in the mapped title image when `base != 0`.
@@ -253,6 +242,28 @@ unsafe extern "C" fn look_returned(_rax: u64, slot: *mut u64) {
     } else {
         0
     };
+    // Several blocks run in a tick (a camera blending in, an idle one): the
+    // look counts as locked, for `camera_locked_for_minigame()` to route the
+    // mouse to the right stick, only when no block of the tick takes it.
+    let mut tick = TICK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let locked = tick.record(now_us(), now_ms, block_locked);
+    drop(tick);
+    let was_locked = LOOK_LOCKED_BY_BLOCK.swap(locked, Ordering::Relaxed);
+    if locked != was_locked {
+        tracing::info!(
+            locked,
+            "mouse aiming: LookInputBlock camera-look lock state changed"
+        );
+    }
+    if block_locked {
+        // The counts belong to the block that takes them; dropped here only
+        // when no block does.
+        if locked {
+            RAW_DELTA.clear();
+        }
+        return;
+    }
+
     let (dx, dy) = take_delta(block as usize, now_ms);
     if dx == 0 && dy == 0 {
         return;
@@ -298,8 +309,69 @@ fn share_latched(
     if last_block == 0 || block == last_block {
         return false;
     }
+    same_tick(last_us, now, last_ms, engine_ms)
+}
+
+/// Whether a run of the look at `now` (µs), engine clock `engine_ms`, is in the
+/// same engine tick as one at `last_us`, `last_ms` (or within 1.5 ms if
+/// `engine_ms` is unavailable).
+#[inline]
+fn same_tick(last_us: u64, now: u64, last_ms: u32, engine_ms: u32) -> bool {
     let dt = now.saturating_sub(last_us);
     dt < 1_500 || (engine_ms != 0 && engine_ms == last_ms && dt < 50_000)
+}
+
+/// The look's lock state judged over all the `LookInputBlock`s of an engine
+/// tick, not the last one to return: unlocked as soon as a block of the tick
+/// reads unlocked (it takes the mouse), locked once a tick has ended with
+/// every block in it locked.
+struct TickLock {
+    /// The tick's first run: µs (`now_us`) and engine clock (ms).
+    start_us: u64,
+    start_ms: u32,
+    /// A block of the tick read unlocked / locked.
+    unlocked: bool,
+    locked: bool,
+    /// The look is locked.
+    verdict: bool,
+}
+
+static TICK_LOCK: std::sync::Mutex<TickLock> = std::sync::Mutex::new(TickLock::NEW);
+
+impl TickLock {
+    const NEW: Self = Self {
+        start_us: 0,
+        start_ms: 0,
+        unlocked: false,
+        locked: false,
+        verdict: false,
+    };
+
+    /// A block's run at `now` (µs), engine clock `engine_ms`, read locked or
+    /// not; returns whether the look is locked.
+    fn record(&mut self, now: u64, engine_ms: u32, block_locked: bool) -> bool {
+        if self.start_us == 0 || !same_tick(self.start_us, now, self.start_ms, engine_ms) {
+            // The tick before has ended: locked if every block in it was.
+            let verdict = if self.unlocked || self.locked {
+                self.locked && !self.unlocked
+            } else {
+                self.verdict
+            };
+            *self = Self {
+                start_us: now,
+                start_ms: engine_ms,
+                verdict,
+                ..Self::NEW
+            };
+        }
+        if block_locked {
+            self.locked = true;
+        } else {
+            self.unlocked = true;
+            self.verdict = false;
+        }
+        self.verdict
+    }
 }
 
 /// The counts for one run of the look on `block`.
@@ -1668,5 +1740,43 @@ mod tests {
         assert!(!share_latched(0x1000, 0x2000, 10_000, 43_333, 500, 533));
         // Stale (> 50 ms) never shares even if engine clock paused.
         assert!(!share_latched(0x1000, 0x2000, 10_000, 70_000, 500, 500));
+    }
+
+    #[test]
+    fn tick_lock_is_locked_only_when_every_block_of_a_tick_is() {
+        // 30 fps ticks (33.333 ms) with the engine clock in step: (µs, ms).
+        let tick = |n: u64| (10_000 + n * 33_333, 500 + (n as u32) * 33);
+        for live_first in [true, false] {
+            let mut lock = super::TickLock::NEW;
+            for n in 0..6 {
+                let (us, ms) = tick(n);
+                // A live block and an idle (locked) second one, both orders:
+                // never locked, so the mouse stays on the look.
+                let order = if live_first { [false, true] } else { [true, false] };
+                for (k, block_locked) in order.into_iter().enumerate() {
+                    let at = us + 2_000 * k as u64;
+                    assert!(!lock.record(at, ms, block_locked), "tick {n}, live first {live_first}");
+                }
+            }
+        }
+
+        let mut lock = super::TickLock::NEW;
+        let (us, ms) = tick(0);
+        assert!(!lock.record(us, ms, false));
+        // Only locked blocks from here on: known once their first tick ends.
+        let (us, ms) = tick(1);
+        assert!(!lock.record(us, ms, true));
+        assert!(!lock.record(us + 3_000, ms, true));
+        for n in 2..5 {
+            let (us, ms) = tick(n);
+            assert!(lock.record(us, ms, true));
+            assert!(lock.record(us + 3_000, ms, true));
+        }
+        // A block that takes the mouse again unlocks at once, in its tick.
+        let (us, ms) = tick(5);
+        assert!(lock.record(us, ms, true));
+        assert!(!lock.record(us + 3_000, ms, false));
+        let (us, ms) = tick(6);
+        assert!(!lock.record(us, ms, true));
     }
 }
