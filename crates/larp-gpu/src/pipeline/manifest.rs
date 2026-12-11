@@ -50,9 +50,10 @@ const HEADER: usize = MAGIC.len() + IDENTITY;
 const RECORD: usize = 32;
 
 /// Variables of these names change nothing a blob's name follows from:
-/// runtime knobs, logging, UI/presentation toggles, stall and crash
+/// runtime knobs, logging, UI/presentation toggles, input, frame generation
+/// and upscaler presets, queue and thread layout, stall and crash
 /// diagnostics, and this switch itself.
-const RUNTIME_ONLY: [&str; 26] = [
+const RUNTIME_ONLY: &[&str] = &[
     "LARP_PRELOAD",
     "LARP_KEEP_GRAPHICS_PIPELINES",
     "LARP_KEEP_DRAWN_PIPELINES",
@@ -77,8 +78,31 @@ const RUNTIME_ONLY: [&str; 26] = [
     "LARP_GAME_LANGUAGE",
     "LARP_WEATHER_FIX",
     "LARP_VSYNC",
-    "LARP_TEARING",
+    "LARP_NO_TEARING",
     "LARP_MOUSE_RAW_THREAD",
+    // The overlay's start size and colours (`crate::overlay`).
+    "LARP_PERF_OVERLAY",
+    "LARP_OVERLAY_THEME",
+    // Input: DualSense (`larp_hle::modules::gameinput`) and mouse/keyboard bindings.
+    "LARP_DS_TRIGGERS",
+    "LARP_DS_TRIGGER_STRENGTH",
+    "LARP_DS_TRIGGER_RUMBLE",
+    "LARP_DS_HAPTICS",
+    "LARP_DS_LIGHTBAR",
+    "LARP_DS_TOUCHPAD",
+    "LARP_DS_SDL",
+    "LARP_MNK_BINDINGS",
+    // DirectStorage's store cap, the title's recording threads, the host's
+    // compute queue type (`crate::queues::async_compute`).
+    "LARP_DSTORAGE_CACHE_GB",
+    "LARP_SUBRENDER_WORKERS",
+    "LARP_ASYNC_COMPUTE",
+    // NGX's DLSS preset, XeSS frame generation's multiplier, the MFG Unlocker's DLL.
+    "LARP_DLSS_PRESET",
+    "LARP_XESS_FG",
+    "LARP_MFG_UNLOCKER",
+    // The store's owned add-ons (`larp_hle::modules::xstore`).
+    "LARP_OWNED",
 ];
 /// Nor do those with these prefixes.
 const RUNTIME_ONLY_PREFIXES: [&str; 2] = ["LARP_PRELOAD_", "LARP_LOG_"];
@@ -629,12 +653,18 @@ mod tests {
             "LARP_KEEP_WORLD_LOAD", "LARP_QUAD_PREWARM", "LARP_QUAD_VARIANT_WAIT", "LARP_PIPELINE_BLOBS_MEMORY_MB",
             "LARP_PIPELINE_WAIT_MS", "LARP_PIPELINE_HOLD_PRIORITY", "LARP_WORKER_STACK_MB", "LARP_LOG",
             "LARP_LOG_FILE", "LARP_CARD_TIMES", "LARP_WARM_MANIFEST", "LARP_HIDE_PIPELINE_BANNER",
-            "LARP_GAME_LANGUAGE", "LARP_WEATHER_FIX", "LARP_VSYNC", "LARP_TEARING", "larp_log", "PATH", "LARPX",
-            "LARP_SHADER_REPLACE", "VKD3D_CONFIG", "LARP_PRELOADX", "Larp_Pipeline_Blobs",
+            "LARP_GAME_LANGUAGE", "LARP_WEATHER_FIX", "LARP_VSYNC", "LARP_NO_TEARING", "LARP_PERF_OVERLAY",
+            "LARP_OVERLAY_THEME", "LARP_DS_TRIGGERS", "LARP_DS_HAPTICS", "LARP_MNK_BINDINGS", "LARP_DSTORAGE_CACHE_GB",
+            "LARP_SUBRENDER_WORKERS", "LARP_ASYNC_COMPUTE", "LARP_DLSS_PRESET", "LARP_XESS_FG", "LARP_MFG_UNLOCKER",
+            "LARP_OWNED", "larp_log", "PATH", "LARPX", "LARP_SHADER_REPLACE", "VKD3D_CONFIG", "LARP_PRELOADX",
+            "Larp_Pipeline_Blobs", "LARP_MIP_BIAS",
         ];
         let env = blob_env(vars.iter().rev().map(|k| (OsString::from(k), OsString::from("v"))));
         let names: Vec<&[u8]> = env.iter().map(|(k, _)| k.as_slice()).collect();
-        assert_eq!(names, [&b"LARP_PRELOADX"[..], b"LARP_SHADER_REPLACE", b"Larp_Pipeline_Blobs", b"VKD3D_CONFIG"]);
+        assert_eq!(
+            names,
+            [&b"LARP_MIP_BIAS"[..], b"LARP_PRELOADX", b"LARP_SHADER_REPLACE", b"Larp_Pipeline_Blobs", b"VKD3D_CONFIG"]
+        );
     }
 
     #[test]
