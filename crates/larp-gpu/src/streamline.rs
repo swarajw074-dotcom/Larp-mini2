@@ -1017,12 +1017,15 @@ pub(crate) fn dlssg(on: bool, count: u32) -> Option<u32> {
 /// This frame calls `slDLSSGSetOptions(Off)` once and leaves `GIVEN` in the off
 /// state; the next present's `dlssg(true, count)` call sees `GIVEN != on` and
 /// re-enables DLSS-G cleanly on frame N+1.
+///
+/// Returns the generated frame count frame N+1 will ask for, or `None` if
+/// Streamline is not loaded or refused the off call (nothing was re-armed).
 pub(crate) fn dlssg_rearm(count: u32) -> Option<u32> {
     let requested = count.clamp(1, 3);
     let cap = STEPPED_DOWN_MAX.load(Relaxed);
     let effective = if cap > 0 { requested.min(cap) } else { requested };
     GIVEN.store(0, Relaxed);
-    let _ = dlssg(false, 1);
+    dlssg(false, 1)?;
     Some(effective)
 }
 
@@ -1150,5 +1153,13 @@ mod tests {
         assert!(dlssg_result_ok(RESULT_WARN_OUT_OF_VRAM));
         assert!(!dlssg_result_ok(24)); // eErrorExceptionHandler
         assert!(!dlssg_result_ok(1));
+    }
+
+    #[test]
+    fn dlssg_rearm_fails_without_streamline() {
+        // No device has loaded Streamline in tests: the off call cannot be
+        // made, so nothing is re-armed and the caller must see a failure.
+        assert!(super::api().is_none());
+        assert_eq!(super::dlssg_rearm(2), None);
     }
 }

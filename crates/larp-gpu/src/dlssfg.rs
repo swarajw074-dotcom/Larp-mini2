@@ -1807,10 +1807,17 @@ fn streamline_frame(
     let active_count = if focus_regained {
         REARM_GRACE.store(POST_REARM_GRACE, Relaxed);
         let res = crate::streamline::dlssg_rearm(count);
-        tracing::info!(
-            generated_each = res.unwrap_or(count),
-            "DLSS frame generation: window focus regained; re-armed DLSS-G"
-        );
+        match res {
+            Some(rearmed) => tracing::info!(
+                generated_each = rearmed,
+                "DLSS frame generation: window focus regained; re-armed DLSS-G"
+            ),
+            None => tracing::warn!(
+                requested = count,
+                "DLSS frame generation: window focus regained; re-arm failed (Streamline missing or refused \
+                 slDLSSGSetOptions)"
+            ),
+        }
         res
     } else {
         crate::streamline::dlssg(true, count)
