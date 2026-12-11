@@ -512,6 +512,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Move Right / Steer Right": "右移 / 右转",
   "Movement & Sprint": "移动与冲刺",
   "Muted Text": "次要文字",
+  "Native action": "原生操作",
   "Native": "原生",
   "Obsidian": "黑曜石",
   "Off (0)": "关闭（0）",

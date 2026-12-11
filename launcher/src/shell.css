@@ -1460,6 +1460,30 @@ select:disabled {
   white-space: nowrap;
 }
 
+:lang(ru) .callout-body {
+  flex-basis: 22rem;
+}
+
+:lang(ru) .underline-tabs {
+  flex-wrap: wrap;
+}
+
+:lang(ru) .underline-tab {
+  padding-inline: 8px;
+}
+
+:lang(ru) .underline-tab[aria-selected="true"]::after {
+  inset-inline: 8px;
+}
+
+:lang(ru) .quick-pair .select-wrap:has(#quick-resolution) {
+  width: 240px;
+}
+
+:lang(ru) .setting-control-cell.wide:has(#setting-resolution, #option-dlssInt8) {
+  width: 280px;
+}
+
 /* PC Setup */
 .setup-row .runtime-actions {
   flex-direction: column;
