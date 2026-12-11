@@ -14,8 +14,13 @@
 //! shown, the present reads one flag and nothing else is done; nothing runs
 //! on the recording threads. The performance panel is rasterized and
 //! uploaded by its own worker, so a present only records the copy.
+//!
+//! A panel's text is in the language [`i18n::Lang::current`] names. Its
+//! grid is in columns ([`columns`]): a Chinese character takes two, any
+//! other one ([`wrap`] breaks lines at the columns).
 
 mod font;
+pub mod i18n;
 pub mod perf;
 
 use std::sync::{Mutex, OnceLock};
@@ -171,6 +176,143 @@ pub(crate) fn hide_top() {
 /// Whether a panel is to be drawn.
 pub(crate) fn shown() -> bool {
     SHOWN.load(Ordering::Acquire)
+}
+
+/// The columns `text` takes on a panel's grid: two for each Chinese
+/// character (in the language the panels are drawn in), one for any other.
+pub fn columns(text: &str) -> u16 {
+    columns_in(i18n::Lang::current(), text)
+}
+
+/// The columns `text` takes on a panel's grid in `lang`.
+pub fn columns_in(lang: i18n::Lang, text: &str) -> u16 {
+    count(lang, text) as u16
+}
+
+fn count(lang: i18n::Lang, text: &str) -> usize {
+    text.chars().map(|c| font::cells(c, lang)).sum()
+}
+
+/// `text` broken into lines of at most `width` columns, at the spaces,
+/// between two Chinese characters and between a Chinese character and a
+/// word. A word longer than `width` is cut at the edge. An opening or a
+/// closing mark stays with the character it belongs to: a line does not
+/// end with an opening mark, and does not begin with a closing one (which
+/// goes over the edge rather than be alone on a line).
+pub fn wrap(text: &str, width: u16) -> Vec<String> {
+    wrap_in(i18n::Lang::current(), text, width)
+}
+
+/// [`wrap`] in `lang`.
+pub fn wrap_in(lang: i18n::Lang, text: &str, width: u16) -> Vec<String> {
+    /// The marks a line must not end with, and those it must not begin
+    /// with.
+    const OPENS: &str = "（「『【《〈“‘";
+    const CLOSES: &str = "，。、；：！？）」』】》〉”’…—～％·";
+
+    /// Ends the line, the opening mark it ends with going down with the
+    /// text that follows it (unless it is all the line is).
+    fn newline(lang: i18n::Lang, lines: &mut Vec<String>, line: &mut String, used: &mut usize) {
+        let down = match line.chars().last() {
+            Some(c) if OPENS.contains(c) && line.len() > c.len_utf8() => {
+                line.split_off(line.len() - c.len_utf8())
+            }
+            _ => String::new(),
+        };
+        lines.push(std::mem::take(line));
+        *used = count(lang, &down);
+        *line = down;
+    }
+
+    enum Token<'a> {
+        Space,
+        Word(&'a str),
+        Wide(char),
+    }
+
+    // A word of characters one column wide, or a single Chinese one.
+    let mut tokens = Vec::new();
+    let mut word = 0;
+    for (at, c) in text.char_indices() {
+        let wide = font::cells(c, lang) == 2;
+        if c.is_whitespace() || wide {
+            if at > word {
+                tokens.push(Token::Word(&text[word..at]));
+            }
+            tokens.push(if wide { Token::Wide(c) } else { Token::Space });
+            word = at + c.len_utf8();
+        }
+    }
+    if word < text.len() {
+        tokens.push(Token::Word(&text[word..]));
+    }
+
+    let width = usize::from(width.max(1));
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    let mut used = 0;
+    // A space goes before the next token, if that stays on this line.
+    let mut space = false;
+    for token in tokens {
+        let gap = usize::from(space && !line.is_empty());
+        match token {
+            Token::Space => space = !line.is_empty(),
+            Token::Word(mut rest) => {
+                if !line.is_empty() && used + gap + count(lang, rest) > width {
+                    newline(lang, &mut lines, &mut line, &mut used);
+                    space = false;
+                }
+                if space && !line.is_empty() {
+                    line.push(' ');
+                    used += 1;
+                }
+                // A word that is longer than a line is cut at the edge.
+                loop {
+                    let room = width.saturating_sub(used);
+                    if count(lang, rest) <= room {
+                        break;
+                    }
+                    let mut taken = 0;
+                    let mut filled = 0;
+                    for (at, c) in rest.char_indices() {
+                        let cells = font::cells(c, lang);
+                        if filled + cells > room {
+                            break;
+                        }
+                        filled += cells;
+                        taken = at + c.len_utf8();
+                    }
+                    line.push_str(&rest[..taken]);
+                    rest = &rest[taken..];
+                    lines.push(std::mem::take(&mut line));
+                    used = 0;
+                }
+                space = false;
+                line.push_str(rest);
+                used += count(lang, rest);
+            }
+            Token::Wide(c) => {
+                // A closing mark goes one cell over the edge rather than
+                // begin a line, as long as it is the first to do so.
+                let edge = width + if CLOSES.contains(c) { 2 } else { 0 };
+                if !line.is_empty() && used + gap + 2 > edge {
+                    newline(lang, &mut lines, &mut line, &mut used);
+                    space = false;
+                }
+                if space && !line.is_empty() {
+                    line.push(' ');
+                    used += 1;
+                }
+                space = false;
+                line.push(c);
+                used += 2;
+            }
+        }
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
 }
 
 /// A cell of the grid before scaling: the smoothed glyph (10 x 18) and a
@@ -593,31 +735,35 @@ fn raster(panel: &Panel, look: Look) -> Picture {
         let stripe = px(2).max(1);
         fill(one, one, width.saturating_sub(one), (one + stripe).min(height), p.accent);
     }
+    let lang = i18n::Lang::current();
     for (column, top, big, text, colour) in texts {
-        for (i, c) in text.chars().enumerate() {
-            let column = column + i as u32 * big;
-            if column + big > u32::from(panel.columns) {
+        let mut at = column;
+        for c in text.chars() {
+            let cells = font::cells(c, lang) as u32;
+            if at + cells * big > u32::from(panel.columns) {
                 break;
             }
-            if c == ' ' {
+            let Some(glyph) = font::glyph(c, lang) else {
+                at += cells * big;
                 continue;
-            }
-            let glyph = font::glyph(c);
-            let left = look.margin + column * CELL_W + big;
+            };
+            // The glyph stands in the middle of its columns.
+            let left = look.margin + at * CELL_W + (cells * CELL_W - glyph.width as u32) / 2 * big;
+            at += cells * big;
             // The picture's pixels for one of the glyph's.
             let k = look.scale * big as f32;
             let (x0, y0) = (px(left), px(top));
-            let x1 = px(left + glyph[0].len() as u32 * big).min(width);
+            let x1 = px(left + glyph.width as u32 * big).min(width);
             let y1 = px(top + GLYPH_H * big).min(height);
             for y in y0..y1 {
                 let (v0, v1) = ((y - y0) as f32 / k, (y + 1 - y0) as f32 / k);
                 for x in x0..x1 {
                     let (u0, u1) = ((x - x0) as f32 / k, (x + 1 - x0) as f32 / k);
                     let mut cover = 0.0f32;
-                    for gy in (v0 as usize)..glyph.len().min(v1.ceil() as usize) {
+                    for gy in (v0 as usize)..glyph.rows.len().min(v1.ceil() as usize) {
                         let tall = v1.min(gy as f32 + 1.0) - v0.max(gy as f32);
-                        for gx in (u0 as usize)..glyph[gy].len().min(u1.ceil() as usize) {
-                            if glyph[gy][gx] {
+                        for gx in (u0 as usize)..glyph.width.min(u1.ceil() as usize) {
+                            if glyph.rows[gy] >> (glyph.width - 1 - gx) & 1 != 0 {
                                 cover += tall * (u1.min(gx as f32 + 1.0) - u0.max(gx as f32));
                             }
                         }
@@ -934,6 +1080,56 @@ mod copy {
         // the list has run.
         unsafe { list.CopyTextureRegion(&to, x, y, 0, &from, None) };
         Some(buffer.clone())
+    }
+}
+
+#[cfg(test)]
+mod wrap_tests {
+    use super::i18n::Lang;
+    use super::{columns_in, wrap_in};
+
+    #[test]
+    fn columns_count_two_for_a_chinese_character() {
+        assert_eq!(columns_in(Lang::En, "aim 1"), 5);
+        assert_eq!(columns_in(Lang::ZhCn, "设置"), 4);
+        assert_eq!(columns_in(Lang::ZhCn, "设置 1"), 6);
+        assert_eq!(columns_in(Lang::ZhTw, "設定"), 4);
+    }
+
+    #[test]
+    fn english_breaks_at_spaces_and_cuts_long_words() {
+        assert_eq!(wrap_in(Lang::En, "one two three", 7), ["one two", "three"]);
+        assert_eq!(wrap_in(Lang::En, "one two three", 8), ["one two", "three"]);
+        assert_eq!(wrap_in(Lang::En, "one two three", 3), ["one", "two", "thr", "ee"]);
+        assert_eq!(wrap_in(Lang::En, "  spaced   out  ", 20), ["spaced out"]);
+        assert_eq!(wrap_in(Lang::En, "", 10), Vec::<String>::new());
+        assert_eq!(wrap_in(Lang::En, "any", 0), ["a", "n", "y"]);
+    }
+
+    #[test]
+    fn chinese_breaks_between_characters_and_at_spaces() {
+        // Six columns are three characters.
+        assert_eq!(wrap_in(Lang::ZhCn, "设置画面未测试", 6), ["设置画", "面未测", "试"]);
+        assert_eq!(wrap_in(Lang::ZhTw, "設定畫面", 6), ["設定畫", "面"]);
+        assert_eq!(wrap_in(Lang::ZhCn, "使用 DLSS 渲染", 9), ["使用 DLSS", "渲染"]);
+        assert_eq!(wrap_in(Lang::ZhCn, "使用，DLSS 渲染", 9), ["使用，", "DLSS 渲染"]);
+    }
+
+    #[test]
+    fn a_mark_stays_with_the_character_it_belongs_to() {
+        // A closing mark goes over the edge rather than begin a line, and
+        // an opening mark goes down to the next line with its text.
+        assert_eq!(wrap_in(Lang::ZhCn, "设置画面，未测试", 6), ["设置画", "面，未", "测试"]);
+        // One mark may hang over the edge, the next one begins a line.
+        assert_eq!(wrap_in(Lang::ZhCn, "设置画面，未。。测试", 6), ["设置画", "面，未。", "。测试"]);
+        assert_eq!(wrap_in(Lang::ZhCn, "设置（画面）", 6), ["设置", "（画面）"]);
+        assert_eq!(wrap_in(Lang::ZhCn, "设置（DLSS）", 6), ["设置", "（DLSS）"]);
+        assert_eq!(wrap_in(Lang::ZhCn, "设置“画面”", 6), ["设置", "“画面”"]);
+        assert_eq!(wrap_in(Lang::ZhTw, "設定「畫面」", 6), ["設定", "「畫面」"]);
+        // In a line too narrow for a mark and what follows it, the mark
+        // has a line of its own rather than be lost.
+        assert_eq!(wrap_in(Lang::ZhCn, "（画面）", 2), ["（", "画", "面）"]);
+        assert_eq!(wrap_in(Lang::ZhCn, "（DLSS）", 2), ["（", "DL", "SS）"]);
     }
 }
 

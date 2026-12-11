@@ -1239,6 +1239,7 @@ fn progress() {
 
 /// The progress panel: the count, and a bar under it.
 fn progress_panel(made: u64, of: u64) -> crate::overlay::Panel {
+    use crate::overlay::i18n::t;
     use crate::overlay::{Band, Panel, Row, Span, Tone};
     const COLUMNS: u16 = 40;
     let count = format!("{made} / {of}");
@@ -1249,7 +1250,7 @@ fn progress_panel(made: u64, of: u64) -> crate::overlay::Panel {
             Row {
                 band: Band::Plain,
                 spans: vec![
-                    Span { column: 0, text: "Compiling pipelines".into(), tone: Tone::Text },
+                    Span { column: 0, text: t("banner.compiling", "Compiling pipelines").into(), tone: Tone::Text },
                     Span { column: COLUMNS - count.len() as u16, text: count, tone: Tone::Value },
                 ],
             },

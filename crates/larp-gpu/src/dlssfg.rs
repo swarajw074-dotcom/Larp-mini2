@@ -284,16 +284,34 @@ pub(crate) fn asked_xess_multiplier() -> u32 {
 /// For the settings menu: how frame generation stands against what was
 /// asked for, and which generator generates; empty while none is asked for.
 pub fn status() -> String {
+    use crate::overlay::i18n::{fill, t};
+
     if crate::xefg::presents() {
         let cap_note = match crate::xefg::capped() {
-            Some((req, cap)) => format!(" ({req}x requested; Intel caps XeSS FG at {cap}x on non-Intel GPUs — 3x/4x require Intel Arc)"),
+            Some((req, cap)) => fill(
+                t(
+                    "status.fg.xessCap",
+                    " ({req}x requested; Intel caps XeSS FG at {cap}x on non-Intel GPUs — 3x/4x require Intel Arc)",
+                ),
+                &[("req", &req), ("cap", &cap)],
+            ),
             None => String::new(),
         };
         return match crate::xefg::status() {
-            Some((version, shown)) => {
-                format!("Intel XeSS {version} {shown}x generates (chosen at startup){cap_note}; these entries count in a run without it.")
-            }
-            None => format!("Intel XeSS frame generation is on (chosen at startup){cap_note}, waiting for the upscaler's frames; these entries count in a run without it."),
+            Some((version, shown)) => fill(
+                t(
+                    "status.fg.xess",
+                    "Intel XeSS {version} {shown}x generates (chosen at startup){cap_note}; these entries count in a run without it.",
+                ),
+                &[("version", &version), ("shown", &shown), ("cap_note", &cap_note)],
+            ),
+            None => fill(
+                t(
+                    "status.fg.xessWaiting",
+                    "Intel XeSS frame generation is on (chosen at startup){cap_note}, waiting for the upscaler's frames; these entries count in a run without it.",
+                ),
+                &[("cap_note", &cap_note)],
+            ),
         };
     }
     let asked = asked();
@@ -302,24 +320,35 @@ pub fn status() -> String {
     }
     let (generator, most) = match offered() {
         Ok(found) => found,
-        Err(why) => return format!("Not there: {why}."),
+        Err(why) => return fill(t("status.notThere", "Not there: {why}."), &[("why", &why)]),
     };
     // The layer's upscaler, whose dispatch gives the inputs: as the title
     // was last told, without fixing what it is told first.
     if !crate::dlss::on() {
-        return "Needs the layer's upscaler (DLSS or FSR) on.".to_owned();
+        return t("status.fg.needsUpscaler", "Needs the layer's upscaler (DLSS or FSR) on.").to_owned();
     }
     let count = asked.min(most);
+    let mult = count + 1;
     let mut said = if (running(), generated_each()) != (Some(generator), count) {
-        format!("{}: taken at the title's next present.", generator.name())
+        fill(
+            t("status.fg.takenNext", "{generator}: taken at the title's next present."),
+            &[("generator", &generator.name())],
+        )
     } else {
         match generator {
-            Generator::Dlss => format!("DLSS generates {count} to each frame ({}x); Streamline shows and paces them.", count + 1),
-            Generator::Fsr => format!("FSR generates {count} to each frame ({}x), by {}.", count + 1, fsr_version()),
+            Generator::Dlss => fill(
+                t("status.fg.dlss", "DLSS generates {count} to each frame ({mult}x); Streamline shows and paces them."),
+                &[("count", &count), ("mult", &mult)],
+            ),
+            Generator::Fsr => fill(
+                t("status.fg.fsr", "FSR generates {count} to each frame ({mult}x), by {version}."),
+                &[("count", &count), ("mult", &mult), ("version", &fsr_version())],
+            ),
         }
     };
     if asked > most {
-        said.push_str(&format!(" Its most is {}x.", most + 1));
+        let mult = most + 1;
+        said.push_str(&fill(t("status.fg.most", " Its most is {mult}x."), &[("mult", &mult)]));
     }
     said
 }
@@ -329,7 +358,9 @@ pub fn status() -> String {
 /// makes unless told otherwise.
 fn fsr_version() -> String {
     held(&FSR_RUNS).clone().unwrap_or_else(|| {
-        FSR_VERSIONS.get().and_then(|v| v.first()).map_or_else(|| "?".to_owned(), |v| format!("{v} (offered)"))
+        FSR_VERSIONS.get().and_then(|v| v.first()).map_or_else(|| "?".to_owned(), |v| {
+            crate::overlay::i18n::fill(crate::overlay::i18n::t("status.fg.offered", "{version} (offered)"), &[("version", v)])
+        })
     })
 }
 

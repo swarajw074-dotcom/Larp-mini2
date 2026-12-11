@@ -73,21 +73,30 @@ pub(crate) fn ready() -> bool {
 }
 
 pub fn status() -> String {
+    use crate::overlay::i18n::{fill, t};
+
     if !crate::dlss::rr_available() {
-        return "Unavailable (NGX SuperSamplingDenoising missing; check bin/dlss/nvngx_dlssd.dll).".to_owned();
+        return t(
+            "status.rr.unavailable",
+            "Unavailable (NGX SuperSamplingDenoising missing; check bin/dlss/nvngx_dlssd.dll).",
+        )
+        .to_owned();
     }
     if GIVEN_UP.load(Relaxed) {
-        return "Fell back to DLSS SR after driver refusals.".to_owned();
+        return t("status.rr.fellBack", "Fell back to DLSS SR after driver refusals.").to_owned();
     }
     if !asked() {
-        return "Off (DLSS Super Resolution active).".to_owned();
+        return t("status.rr.off", "Off (DLSS Super Resolution active).").to_owned();
     }
     let used = USED.load(Relaxed);
     let fell = FELL_BACK.load(Relaxed);
     if used > 0 {
-        format!("Active ({used} upscalings, {fell} SR fallbacks).")
+        fill(
+            t("status.rr.active", "Active ({used} upscalings, {fell} SR fallbacks)."),
+            &[("used", &used), ("fell", &fell)],
+        )
     } else {
-        "On (waiting for G-buffer pass).".to_owned()
+        t("status.rr.waiting", "On (waiting for G-buffer pass).").to_owned()
     }
 }
 
