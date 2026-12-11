@@ -766,7 +766,11 @@ pub fn apply(hash: &str, stage: &str, host: &mut HostShader) -> Option<&'static 
             heap.push(hash);
         }
     }
-    tracing::info!(
+    // One line per replacement the run reads: at the start of a run that is
+    // a hundred and more, before the first frame, and they buried the
+    // handful of lines that say how the frame is going. The count and the
+    // hashes in one line say as much (`replaced_line`).
+    tracing::debug!(
         hash,
         stage,
         file = %file.path.display(),

@@ -353,6 +353,14 @@ impl Config {
                 .is_none_or(|amount| amount <= (u64::MAX >> 30)),
             "DirectStorage cache cap is too large"
         );
+        // A MiB figure the layer's arithmetic multiplies back by 1024
+        // (`larp_gpu::mips` `kept_cap`): anything near the top of u64 wraps
+        // and reads as 0 or a small number, which caps the kept textures at
+        // nothing rather than at a large figure.
+        ensure!(
+            options.kept_mips_mb.is_none_or(|mb| mb <= (u64::MAX >> 20)),
+            "Texture retention budget is too large"
+        );
         ensure!(
             matches!(
                 self.theme.preset.as_str(),

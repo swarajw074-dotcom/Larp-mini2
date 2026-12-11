@@ -32,6 +32,12 @@
   `LARP_LOW_VRAM=0` whenever its 4 GB box was unticked, which overrode the layer's own reading
   of the card's size: a card that never pressed *Apply* got nothing. Unticked now means `auto`,
   so the profile applies by the card's memory, and the box forces it on.
+- **The log is readable again, and the verdict is in it.** A run used to write one `info` line
+  per shader replacement — a hundred and eighty of them before the first frame — which buried
+  everything that says how the frame is going; they are `debug` now, and the count stays in the
+  diagnostics report. The wall verdict is also written as a line of its own every three
+  seconds, because the frame line that carries it is a `debug` line and never reached a release
+  log at all.
 - **The frame line now names the wall.** The per-second line ends with which half of the frame
   the frame rate stands at — *the card* (busy nearly all of a frame), *the CPU* (working most of
   it while the card idles), or *neither* (the card's waits and the submissions' bookkeeping) —

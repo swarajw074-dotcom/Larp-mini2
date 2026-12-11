@@ -119,7 +119,15 @@ pub fn cpu_of(cpu_ms: f64, back_ms: f64) -> f64 {
 /// The frame line's addition: the halves as milliseconds, and which of them
 /// the frame stands at (empty for the first second, which has no card
 /// figure yet).
+///
+/// The same verdict is said a second time, a line of its own at `info`, once
+/// every few seconds: the frame line's own line is at `debug` (the counters
+/// it carries are not for a release log), so the one thing a player is asked
+/// to read for a slow frame was not in the log they were asked to send.
+/// Every third one at most, so a run of ten minutes keeps twenty lines and
+/// not six hundred.
 pub(crate) fn verdict(frame_ms: f64, cpu_ms: f64, back_ms: f64, card_busy: f64) -> String {
+    static SAID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let halves = Halves {
         frame_ms,
         cpu_ms: cpu_of(cpu_ms, back_ms),
@@ -129,6 +137,16 @@ pub(crate) fn verdict(frame_ms: f64, cpu_ms: f64, back_ms: f64, card_busy: f64) 
         return String::new();
     }
     let wall = halves.wall();
+    if SAID.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 3 == 0 {
+        tracing::info!(
+            frame_ms,
+            cpu_ms = halves.cpu_ms,
+            card_busy,
+            held_by_the_cpu = halves.cpu_held() * 100.0,
+            wall = wall.said(),
+            "frame: which half of a frame the frame rate stands at"
+        );
+    }
     format!(
         "; the wall: {:.0}% of the frame with the card idle and the CPU working ({}): {}",
         halves.cpu_held() * 100.0,
