@@ -24,16 +24,19 @@
 
 mod file;
 mod menu;
+pub mod menu_look;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use larp_game::hooks::SettingsManager;
-use larp_game::settings::{BLOCK_SIZE, Kind, SETTINGS, ScreenEffect, Setting, Target, When, size, size_of};
+use larp_game::settings::{
+    BLOCK_SIZE, Kind, SETTINGS, ScreenEffect, Setting, Target, When, size, size_of,
+};
 
 pub use menu::{
-    BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, input,
+    BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, LOOK, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, input,
     input_with_keys,
 };
 
@@ -76,8 +79,13 @@ impl Opt {
             When::Now | When::Reset if !live && self.def.target.in_block() => {
                 When::Start("no hook of the condition of the settings manager's update")
             }
-            When::Reset if matches!(self.def.target, Target::Upscaler | Target::UpscalerScale) && !larp_gpu::dlss::live() => {
-                When::Start("none of DLSS, FSR and XeSS is there, or no hook of the title's frame reset")
+            When::Reset
+                if matches!(self.def.target, Target::Upscaler | Target::UpscalerScale)
+                    && !larp_gpu::dlss::live() =>
+            {
+                When::Start(
+                    "none of DLSS, FSR and XeSS is there, or no hook of the title's frame reset",
+                )
             }
             w => w,
         }
@@ -184,7 +192,11 @@ fn env(s: &Setting) -> Option<(String, f64)> {
             "1" => Some(1.0),
             "2" => Some(2.0),
             "3" if s.target == Target::Upscaler => Some(3.0),
-            t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
+            t => s
+                .choices
+                .iter()
+                .find(|c| c.text.eq_ignore_ascii_case(t))
+                .map(|c| c.value),
         },
         // A strength from 0 to 1, or off.
         Target::Sharpening => match text.trim() {
@@ -198,7 +210,11 @@ fn env(s: &Setting) -> Option<(String, f64)> {
             _ => None,
         },
         // One of the option's own values, by its text.
-        Target::Reflex => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(text.trim())).map(|c| c.value),
+        Target::Reflex => s
+            .choices
+            .iter()
+            .find(|c| c.text.eq_ignore_ascii_case(text.trim()))
+            .map(|c| c.value),
         // The same, or the variable's numbers: 0 none, 1 or 2 one picture
         // to each frame, 3 two, 4 three.
         Target::FrameGeneration => match text.trim() {
@@ -206,17 +222,29 @@ fn env(s: &Setting) -> Option<(String, f64)> {
             "1" | "2" => Some(1.0),
             "3" => Some(2.0),
             "4" => Some(3.0),
-            t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
+            t => s
+                .choices
+                .iter()
+                .find(|c| c.text.eq_ignore_ascii_case(t))
+                .map(|c| c.value),
         },
         // One of the title's sizes, by its text (`2560x1440`).
-        Target::OutputSize { .. } => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(text.trim())).map(|c| c.value),
+        Target::OutputSize { .. } => s
+            .choices
+            .iter()
+            .find(|c| c.text.eq_ignore_ascii_case(text.trim()))
+            .map(|c| c.value),
         // The levels down, 0 to 2 (0 or 1 for a switch), or one of the
         // option's own values.
         Target::TextureDetail | Target::FirstPerson => match text.trim() {
             "0" => Some(0.0),
             "1" => Some(1.0),
             "2" if s.target == Target::TextureDetail => Some(2.0),
-            t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
+            t => s
+                .choices
+                .iter()
+                .find(|c| c.text.eq_ignore_ascii_case(t))
+                .map(|c| c.value),
         },
         Target::RayReconstruction | Target::ScreenEffect(_) | Target::Hdr => {
             match text.trim().to_ascii_lowercase().as_str() {
@@ -227,9 +255,12 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         }
         Target::DisplayMode => match text.trim().to_ascii_lowercase().as_str() {
             "windowed" | "window" | "0" => Some(0.0),
-            "borderless" | "borderless-fullscreen" | "borderless_fullscreen" | "fullscreen" | "exclusive" | "1" => {
-                Some(1.0)
-            }
+            "borderless"
+            | "borderless-fullscreen"
+            | "borderless_fullscreen"
+            | "fullscreen"
+            | "exclusive"
+            | "1" => Some(1.0),
             _ => None,
         },
         Target::DrawScale => parse_scale_env(&text, 0.20, 1.50),
@@ -433,13 +464,17 @@ pub fn load(path: PathBuf) {
             format!("; fixed by the environment: {}", fixed.join(", "))
         }
     );
-    for o in opts.iter().filter(|o| matches!(o.def.target, Target::OutputSize { .. })) {
+    for o in opts
+        .iter()
+        .filter(|o| matches!(o.def.target, Target::OutputSize { .. }))
+    {
         let given = match &o.env {
             Some((_, v)) => format!("{} from {}", o.number(*v), o.def.env.unwrap_or_default()),
             None => "the title's own, its saved setting".to_owned(),
         };
         println!("resolution     the title's output size this run: {given}");
     }
+    menu_look::load(&path.with_file_name("menu_style.ini"));
     *state() = Some(State {
         path,
         file,
@@ -456,8 +491,17 @@ pub fn load(path: PathBuf) {
 pub fn output_size() -> Option<(u32, u32)> {
     let guard = state();
     let s = guard.as_ref()?;
-    let o = s.opts.iter().find(|o| matches!(o.def.target, Target::OutputSize { .. }))?;
+    let o = s
+        .opts
+        .iter()
+        .find(|o| matches!(o.def.target, Target::OutputSize { .. }))?;
     o.env.as_ref().map(|(_, v)| size_of(*v))
+}
+
+/// The run's output size as settled at the first settings apply
+/// (`(0, 0)` before then).
+pub fn run_output() -> (u32, u32) {
+    RUN_OUTPUT.lock().unwrap_or_else(|e| e.into_inner()).size
 }
 
 /// Whether this run keeps one of the title's screen effects (the variable's value, else the
@@ -614,7 +658,10 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
     unsafe {
         match target {
             Target::Field { at, kind } => Some(read(block, at, kind)),
-            Target::OutputSize { width_at, height_at } => Some(size(
+            Target::OutputSize {
+                width_at,
+                height_at,
+            } => Some(size(
                 read(block, width_at, Kind::U32) as u32,
                 read(block, height_at, Kind::U32) as u32,
             )),
@@ -648,7 +695,10 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
     unsafe {
         match target {
             Target::Field { at, kind } => write(block, at, kind, v),
-            Target::OutputSize { width_at, height_at } => {
+            Target::OutputSize {
+                width_at,
+                height_at,
+            } => {
                 let (w, h) = size_of(v);
                 write(block, width_at, Kind::U32, f64::from(w));
                 write(block, height_at, Kind::U32, f64::from(h));
@@ -863,7 +913,8 @@ unsafe fn settle_output(
 
 /// Called once with the run's output size at the first settings apply,
 /// before the title makes its back buffers ([`on_output`]).
-static ON_OUTPUT: std::sync::OnceLock<Box<dyn Fn(u32, u32) + Send + Sync>> = std::sync::OnceLock::new();
+static ON_OUTPUT: std::sync::OnceLock<Box<dyn Fn(u32, u32) + Send + Sync>> =
+    std::sync::OnceLock::new();
 
 /// `f` is called once with the run's output size, at the title's first
 /// settings apply: the size whichever way it was chosen (the environment,
@@ -920,7 +971,10 @@ fn listed_within(w: u32, h: u32) -> (u32, u32) {
 /// `block` must be the title's settings block, writable.
 unsafe fn ui_layout(block: *mut u8, first: bool) {
     let Some((width_at, height_at)) = SETTINGS.iter().find_map(|d| match d.target {
-        Target::OutputSize { width_at, height_at } => Some((width_at, height_at)),
+        Target::OutputSize {
+            width_at,
+            height_at,
+        } => Some((width_at, height_at)),
         _ => None,
     }) else {
         return;
@@ -1177,7 +1231,10 @@ mod tests {
 
     #[test]
     fn ray_reconstruction_changes_live_and_saves_from_picture_menu() {
-        let def = SETTINGS.iter().find(|setting| setting.target == Target::RayReconstruction).unwrap();
+        let def = SETTINGS
+            .iter()
+            .find(|setting| setting.target == Target::RayReconstruction)
+            .unwrap();
         let path = std::env::temp_dir().join(format!("larp-rr-menu-{}.ini", std::process::id()));
         let contents = "[picture]\nray_reconstruction = off\n";
         let off = parse(def, "off").unwrap();
@@ -1185,7 +1242,14 @@ mod tests {
         *state() = Some(State {
             path: path.clone(),
             file: file::File::parse(contents),
-            opts: vec![Opt { def, wanted: off, running: off, queued: None, title: None, env: None }],
+            opts: vec![Opt {
+                def,
+                wanted: off,
+                running: off,
+                queued: None,
+                title: None,
+                env: None,
+            }],
             menu: menu::Menu::default(),
             manager: None,
             live: false,
@@ -1203,14 +1267,22 @@ mod tests {
         press(CONFIRM);
         assert!(larp_gpu::rr::asked());
         assert_eq!(state().as_ref().unwrap().opts[0].running, on);
-        assert!(std::fs::read_to_string(&path).unwrap().contains("ray_reconstruction = on"));
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("ray_reconstruction = on")
+        );
 
         press(CONFIRM);
         press(LEFT);
         press(CONFIRM);
         assert!(!larp_gpu::rr::asked());
         assert_eq!(state().as_ref().unwrap().opts[0].running, off);
-        assert!(std::fs::read_to_string(&path).unwrap().contains("ray_reconstruction = off"));
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("ray_reconstruction = off")
+        );
 
         press(TOGGLE);
         *state() = None;

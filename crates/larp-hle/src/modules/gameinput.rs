@@ -31,10 +31,10 @@ use super::xasync::{E_INVALIDARG, E_NOTIMPL};
 use super::xgameruntime::{HRESULT, S_OK};
 use crate::{HleExport, HleModule};
 
+mod haptics;
 pub(crate) mod menumouse;
 pub mod mnk;
 pub mod playstation;
-mod haptics;
 mod ps5_trigger;
 mod touchpad;
 pub(crate) use mnk::aim_settings;
@@ -124,9 +124,16 @@ impl PadState {
     /// Whether anything on the pad is pressed or held off its rest.
     fn pressed(&self) -> bool {
         self.buttons != 0
-            || [self.left_trigger, self.right_trigger, self.left_x, self.left_y, self.right_x, self.right_y]
-                .iter()
-                .any(|v| v.abs() > 0.25)
+            || [
+                self.left_trigger,
+                self.right_trigger,
+                self.left_x,
+                self.left_y,
+                self.right_x,
+                self.right_y,
+            ]
+            .iter()
+            .any(|v| v.abs() > 0.25)
     }
 }
 
@@ -281,7 +288,10 @@ impl Packets {
             menumouse::on_pad_activity();
             if !HOST_PAD_USED.load(Ordering::Relaxed) {
                 HOST_PAD_USED.store(true, Ordering::Relaxed);
-                tracing::debug!(slot, "input: a host pad is in use, the keyboard no longer presses the pads");
+                tracing::debug!(
+                    slot,
+                    "input: a host pad is in use, the keyboard no longer presses the pads"
+                );
             }
         }
     }
@@ -400,7 +410,8 @@ fn perf_key(mut keys: Vec<KeyState>) -> Vec<KeyState> {
 #[cfg(feature = "diagnostics")]
 fn record_keys(mut keys: Vec<KeyState>) -> Vec<KeyState> {
     const KEYS: [u8; 2] = [0x75, 0x77];
-    static HELD: [std::sync::atomic::AtomicBool; 2] = [const { std::sync::atomic::AtomicBool::new(false) }; 2];
+    static HELD: [std::sync::atomic::AtomicBool; 2] =
+        [const { std::sync::atomic::AtomicBool::new(false) }; 2];
     let taken = [true, larp_gpu::passrec::on()];
     for (i, key) in KEYS.into_iter().enumerate() {
         if !taken[i] {
@@ -415,7 +426,12 @@ fn record_keys(mut keys: Vec<KeyState>) -> Vec<KeyState> {
             }
         }
     }
-    keys.retain(|k| !KEYS.iter().zip(taken).any(|(&key, taken)| taken && k.virtual_key == key));
+    keys.retain(|k| {
+        !KEYS
+            .iter()
+            .zip(taken)
+            .any(|(&key, taken)| taken && k.virtual_key == key)
+    });
     keys
 }
 
@@ -425,7 +441,7 @@ fn record_keys(mut keys: Vec<KeyState>) -> Vec<KeyState> {
 fn menu_input(pad: PadState, mut keys: Vec<KeyState>) -> (PadState, Vec<KeyState>) {
     use crate::settings as menu;
     // Virtual keys: F10, F7, the arrows, Enter, Escape, Tab, Page Up, Page Down.
-    const KEYS: [(u8, u32); 11] = [
+    const KEYS: [(u8, u32); 14] = [
         (0x79, menu::TOGGLE),
         (0x76, menu::FIRST_PERSON),
         (0x26, menu::UP),
@@ -437,6 +453,9 @@ fn menu_input(pad: PadState, mut keys: Vec<KeyState>) -> (PadState, Vec<KeyState
         (0x09, menu::NEXT_PAGE),
         (0x21, menu::PREV_PAGE),
         (0x22, menu::NEXT_PAGE),
+        (0x51, menu::PREV_PAGE), // Q
+        (0x45, menu::NEXT_PAGE), // E
+        (0x4D, menu::LOOK),      // M: menu style
     ];
     const BUTTONS: [(u32, u32); 8] = [
         (UP, menu::UP),
@@ -452,9 +471,17 @@ fn menu_input(pad: PadState, mut keys: Vec<KeyState>) -> (PadState, Vec<KeyState
         .iter()
         .filter(|(vk, _)| keys.iter().any(|k| k.virtual_key == *vk))
         .fold(0, |all, (_, action)| all | action);
-    held |= BUTTONS.iter().filter(|(bit, _)| pad.buttons & bit != 0).fold(0, |all, (_, action)| all | action);
+    held |= BUTTONS
+        .iter()
+        .filter(|(bit, _)| pad.buttons & bit != 0)
+        .fold(0, |all, (_, action)| all | action);
     // The left stick as a d-pad.
-    for (on, action) in [(pad.left_y > 0.5, menu::UP), (pad.left_y < -0.5, menu::DOWN), (pad.left_x < -0.5, menu::LEFT), (pad.left_x > 0.5, menu::RIGHT)] {
+    for (on, action) in [
+        (pad.left_y > 0.5, menu::UP),
+        (pad.left_y < -0.5, menu::DOWN),
+        (pad.left_x < -0.5, menu::LEFT),
+        (pad.left_x > 0.5, menu::RIGHT),
+    ] {
         if on {
             held |= action;
         }
@@ -464,7 +491,11 @@ fn menu_input(pad: PadState, mut keys: Vec<KeyState>) -> (PadState, Vec<KeyState
     let taken = menu::input_with_keys(held, anything, &raw_vks);
     keys.retain(|key| key.virtual_key != 0x76);
     mnk::MENU_OPEN.store(taken, Ordering::Relaxed);
-    if taken { (PadState::default(), Vec::new()) } else { (pad, keys) }
+    if taken {
+        (PadState::default(), Vec::new())
+    } else {
+        (pad, keys)
+    }
 }
 
 /// While the layer makes the title's pipelines the title gets a pad at
@@ -472,7 +503,11 @@ fn menu_input(pad: PadState, mut keys: Vec<KeyState>) -> (PadState, Vec<KeyState
 /// its menu, and its world starts with a press made after the last
 /// pipeline. The layer's own menu and keys are served before this.
 fn held_at_menu((pad, keys): (PadState, Vec<KeyState>)) -> (PadState, Vec<KeyState>) {
-    if larp_gpu::pipeline::holding_input() { (PadState::default(), Vec::new()) } else { (pad, keys) }
+    if larp_gpu::pipeline::holding_input() {
+        (PadState::default(), Vec::new())
+    } else {
+        (pad, keys)
+    }
 }
 
 #[repr(C)]
@@ -543,7 +578,11 @@ impl Device {
             // DualSense hooks are on (their levels drive the trigger rumble
             // fallback; larpcity/larp#1525).
             rumble_motors: if index == PAD {
-                if playstation::hooks_enabled() { 0xF } else { 0x3 }
+                if playstation::hooks_enabled() {
+                    0xF
+                } else {
+                    0x3
+                }
             } else {
                 0
             },
@@ -788,7 +827,8 @@ impl Hub {
             let mut source = lock(&self.source);
             let wait = asked.elapsed();
             let pads: [_; PADS] = std::array::from_fn(|slot| source.pad(slot));
-            let ps_slots: [bool; PADS] = std::array::from_fn(|slot| source.pad_is_playstation(slot));
+            let ps_slots: [bool; PADS] =
+                std::array::from_fn(|slot| source.pad_is_playstation(slot));
             let typed = Instant::now();
             let keys = source.keys();
             stats::poll_host(wait, typed.elapsed());
@@ -803,7 +843,8 @@ impl Hub {
         } else {
             let mut pads = Vec::new();
             playstation::pads_into(&mut pads);
-            *PS_IDS.lock().unwrap_or_else(|e| e.into_inner()) = pads.iter().map(|&(id, _)| id).collect();
+            *PS_IDS.lock().unwrap_or_else(|e| e.into_inner()) =
+                pads.iter().map(|&(id, _)| id).collect();
             pads.first().map(|&(_, pad)| pad)
         };
         let any_ps_pressed = pads
@@ -873,7 +914,12 @@ impl Hub {
 impl State {
     /// A poll's state for the two devices: `pad` the host's pads joined,
     /// `keys` the keyboard's.
-    fn poll(&mut self, devices: &[Device; DEVICES], pad: PadState, keys: Vec<KeyState>) -> Vec<Event> {
+    fn poll(
+        &mut self,
+        devices: &[Device; DEVICES],
+        pad: PadState,
+        keys: Vec<KeyState>,
+    ) -> Vec<Event> {
         let now = now();
         let mut events = std::mem::take(&mut self.pending);
         // The keyboard's and mouse's presses on the pad: from bindings.ini
@@ -888,7 +934,13 @@ impl State {
         if !pad.pressed() && (!keys.is_empty() || typed.pressed()) {
             note_input(LastInput::KeyboardMouse);
         }
-        self.update(devices, PAD, Some(Value::Pad(with_keys(pad, &typed))), now, &mut events);
+        self.update(
+            devices,
+            PAD,
+            Some(Value::Pad(with_keys(pad, &typed))),
+            now,
+            &mut events,
+        );
         self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
         events
     }
@@ -926,7 +978,11 @@ impl State {
             }));
         }
         if was != slot.connected {
-            tracing::debug!(device = index, connected = !was, "input device: connection changed");
+            tracing::debug!(
+                device = index,
+                connected = !was,
+                "input device: connection changed"
+            );
             let (current, previous) = if was {
                 (0, STATUS_CONNECTED)
             } else {
@@ -1271,7 +1327,10 @@ extern "system" fn unregister_callback(this: This, token: u64, timeout: u64) -> 
             return true;
         }
         state = match deadline {
-            None => hub.returned.wait(state).unwrap_or_else(PoisonError::into_inner),
+            None => hub
+                .returned
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner),
             Some(deadline) => {
                 let Some(left) = deadline.checked_duration_since(Instant::now()) else {
                     return false;
@@ -1562,7 +1621,8 @@ mod host {
     /// ([`empty_slots`]); the poll thread asks only about slots with a pad.
     const EMPTY_SLOT_RECHECK: Duration = Duration::from_secs(1);
     /// Per host slot: a pad was there when it was last asked about.
-    static CONNECTED: [std::sync::atomic::AtomicBool; PADS] = [const { std::sync::atomic::AtomicBool::new(false) }; PADS];
+    static CONNECTED: [std::sync::atomic::AtomicBool; PADS] =
+        [const { std::sync::atomic::AtomicBool::new(false) }; PADS];
     /// A trigger pressed past this counts as down in the edge lines.
     const TRIGGER_DOWN: u8 = 128;
 
@@ -1617,7 +1677,10 @@ mod host {
 
     /// Our button bits as XInput's.
     pub(super) fn xinput_buttons(buttons: u32) -> u16 {
-        BUTTONS.iter().filter(|(_, bit)| buttons & bit != 0).fold(0, |all, (host, _)| all | host)
+        BUTTONS
+            .iter()
+            .filter(|(_, bit)| buttons & bit != 0)
+            .fold(0, |all, (host, _)| all | host)
     }
 
     #[derive(Default)]
@@ -1715,10 +1778,9 @@ mod host {
     fn key_states(held: impl Iterator<Item = u8>) -> Vec<KeyState> {
         held.map(|vk| KeyState {
             // SAFETY: plain query.
-            scan_code: super::extended_scan_code(
-                vk,
-                unsafe { MapVirtualKeyW(u32::from(vk), MAPVK_VK_TO_VSC_EX) },
-            ),
+            scan_code: super::extended_scan_code(vk, unsafe {
+                MapVirtualKeyW(u32::from(vk), MAPVK_VK_TO_VSC_EX)
+            }),
             virtual_key: vk,
             // shortcut: no characters (code point 0);
             // the title reads scan codes and virtual keys only.
@@ -1736,7 +1798,6 @@ mod host {
             process == GetCurrentProcessId()
         }
     }
-
 }
 
 /// Applies the `0xE000` extended-key scan-code prefix for navigation, arrow,
