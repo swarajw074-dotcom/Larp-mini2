@@ -17,6 +17,7 @@ VODKA (by **skuza**) is a high-performance standalone Windows x64 fork of `larp`
 - **An NVIDIA GeForce RTX card.** VODKA is built and tested on NVIDIA only. AMD and Intel cards are not supported: AMD cards often crash in the driver's shader compiler. On AMD, use [LarpCity's AMD build](https://github.com/larpcity/larp/releases).
 - Windows 10 or 11 x64 and an x86-64-v3 CPU with AVX2.
 - A Direct3D 12 GPU and driver with Shader Model 6.6, Resource Binding Tier 3 for direct descriptor indexing, and support for 32-lane waves. Hardware ray tracing requires DXR. The benchmark below used an RTX 3070 and the Series S preset. Other GPUs, drivers, and the Series X preset may behave differently. [Direct3D 12 descriptor indexing requirements](https://microsoft.github.io/DirectX-Specs/d3d/HLSL_SM_6_6_DynamicResources.html#device-capability).
+- **4 GB cards (RTX 2050, RTX 3050 4 GB, GTX 1650, MX 550) are supported with the 4 GB profile below.** They need the profile: at the title's own sizes 4 GB fills in the first minute and the driver then pages to system RAM, which is the "loads forever, 8–10 FPS, cutscenes stutter" a 4 GB laptop shows at the defaults.
 - Microsoft Direct3D 12 Agility SDK 1.620.2 beside the executable. The downloader also offers DLSS, FidelityFX, Streamline, and SDL3 for the features you use.
 
 ## Quick start
@@ -59,6 +60,37 @@ reflex = on
 `upscaler_mode` takes `native` (DLAA: full resolution, Series X only), `ultra quality`, `quality`, `balanced`, `performance` or `ultra performance`.
 
 FSR is also available for both upscaler and frame generator (`frame_generator = fsr`, `frame_generation = 2x`). The benchmark figures below count native rendered frames with frame generation disabled.
+
+### 4 GB cards (RTX 2050 / 3050 4 GB, GTX 1650, MX 550)
+
+The card is the wall on a 4 GB laptop, not the CPU, so the layer gives it a profile of its own.
+On a card whose own memory is under 5 GB, `larp run` fills in every option you left at the
+title's default and writes it to `settings.ini` (the `F10` menu then shows it):
+
+```ini
+upscaler_mode = performance   ; draws 960x540 at 1080p and upscales it, about 8x fewer pixels
+texture_detail = 2 levels down
+draw_scale = 70%              ; also raises small-object culling
+crowd_density = 50%
+traffic_density = 50%
+```
+
+The launcher's **Play** screen shows the same as **Apply 4 GB profile** in one click (Series S,
+DLSS/FSR performance, DLSS Frame Gen 2x + Reflex where the driver has them, the textures and
+the CPU-side cuts), and **PC Setup → Settings for your VRAM** checks the whole set and names
+whatever you put back up. An option you set yourself, or an environment variable
+(`LARP_LOW_VRAM=0|1` turns the profile off or on), always wins. On a 4 GB card also:
+
+- **Play at 1920x1080, not 1440p or 4K.** Performance mode at 1080p draws 960x540 and DLSS or
+  FSR upscales that to 1080p; a larger output costs the upscaler's own memory and leaves the
+  card less room for textures.
+- **Texture detail 2 levels down is not a bug:** the title's streamed textures are sized for a
+  console's 10 GB, and coarser levels are what fits.
+- **`F9`** shows VRAM use. If it sits at the budget and the frame rate falls after a few
+  minutes, a browser or another game is holding the card's memory too: close it.
+- **Cutscenes** stutter while new shaders compile on first sight. Run **Prepare Shaders** once
+  from the launcher (or `prepare-shaders --pipelines`) and keep warm launches
+  (`warm-manifest-v1.bin`).
 
 ### PC Setup
 

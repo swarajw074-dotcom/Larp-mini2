@@ -325,11 +325,150 @@ pub(crate) fn tight_budget() -> bool {
     }
 }
 
+/// Whether the card's own memory is a 4 GB card's, so the layer gives it
+/// the profile [`LOW_VRAM_PLAN`] holds: 4 GB fills within the first minute
+/// of play at the title's sizes (its budgets are constants by console), and
+/// past that the driver moves the excess to the PC's memory and the frame
+/// rate falls to single digits.
+pub(crate) fn low_vram() -> bool {
+    static LOW: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if let Some(&low) = LOW.get() {
+        return low;
+    }
+    // `LARP_LOW_VRAM=1`/`0` says it before any figures are in (the launcher
+    // sets it from the adapter's size so the first frame goes by it).
+    let asked = match std::env::var("LARP_LOW_VRAM").ok().as_deref().map(str::trim) {
+        Some("0" | "off" | "false" | "no") => Some(false),
+        Some("1" | "on" | "true" | "yes") => Some(true),
+        _ => None,
+    };
+    if let Some(low) = asked {
+        return *LOW.get_or_init(|| low);
+    }
+    // The budget only the system reports; the card's size DXGI gives with no
+    // device of ours (the settings are read before the device is made).
+    let budget = figures().map(|f| f.budget);
+    let mut physical = match crate::host::host() {
+        Some(h) => h.adapter_memory(),
+        None => 0,
+    };
+    if physical == 0 {
+        physical = adapter_memory();
+    }
+    let low = low_vram_at(physical, budget);
+    if budget.is_some() || physical > 0 {
+        return *LOW.get_or_init(|| low);
+    }
+    // Neither the system's figures nor a card: ask again next time.
+    low
+}
+
+/// The card's own memory in bytes, from DXGI alone: the adapter
+/// `EnumAdapterByGpuPreference` puts first among the hardware ones, as the
+/// title is to run on it. 0 where DXGI cannot be asked.
+fn adapter_memory() -> u64 {
+    #[cfg(windows)]
+    // SAFETY: plain DXGI enumeration; the descriptor is filled by DXGI.
+    unsafe {
+        use windows::Win32::Graphics::Dxgi::{
+            CreateDXGIFactory2, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_CREATE_FACTORY_FLAGS,
+            DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IDXGIAdapter1, IDXGIFactory4, IDXGIFactory6,
+        };
+        let Ok(factory) = CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0)) else {
+            return 0;
+        };
+        let preferred = factory.cast::<IDXGIFactory6>().ok();
+        (0..)
+            .map_while(|index| {
+                preferred
+                    .as_ref()
+                    .map_or_else(
+                        || factory.EnumAdapters1(index),
+                        |factory| {
+                            factory.EnumAdapterByGpuPreference::<IDXGIAdapter1>(
+                                index,
+                                DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+                            )
+                        },
+                    )
+                    .ok()
+            })
+            .filter_map(|adapter| adapter.GetDesc1().ok())
+            .find(|desc| {
+                desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0
+                    && desc.DedicatedVideoMemory > 0
+            })
+            .map_or(0, |desc| desc.DedicatedVideoMemory as u64)
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
+}
+
+/// Whether a card whose own memory is `physical` bytes, with a process
+/// budget of `budget` bytes (none yet: not asked), is low: its own size is
+/// a 4 GB card's (under [`LOW_VRAM_UNDER`]), or, where that size was not
+/// read, the system gave it a budget under it.
+fn low_vram_at(physical: u64, budget: Option<u64>) -> bool {
+    if physical > 0 {
+        // A budget as well only enters it for a card in the range that has
+        // one: the budget moves by hundreds of MB while the title runs.
+        if physical >= LOW_VRAM_UNDER {
+            return false;
+        }
+        return budget.is_none_or(|b| b < SHARE_UNDER);
+    }
+    budget.is_some_and(|b| b < LOW_VRAM_UNDER)
+}
+
+/// The card's own memory under which the low-VRAM profile holds: 4 GB cards
+/// (RTX 2050, 3050 4 GB, GTX 1650, MX 550), with a little room above 4 GiB
+/// for the drivers that report less than the card's physical size as
+/// `DedicatedVideoMemory` (3.9 GB for a 4 GB card). A 6 GB card stays well
+/// clear of it.
+const LOW_VRAM_UNDER: u64 = 5 << 30;
+
 /// The budget under which the alias pool's host copies share memory
 /// ([`share_pool`]): as a Series S, with a host copy each, the layer held
 /// 9.4 to 9.7 GB on the card. (The system's budget is under the card's
 /// size: a card of 10 GB has about 9.)
 const SHARE_UNDER: u64 = 10 << 30;
+
+/// A 4 GB card's profile (`larp_hle::settings` applies it; the launcher
+/// recommends it): the fields below and the title's settings a player would
+/// otherwise have to find one by one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LowVramPlan {
+    /// The title's console profile to run as (always the lighter one).
+    pub console: &'static str,
+    /// Levels below the title's choice every streamed texture is asked for
+    /// (`ask_texture_drop`).
+    pub texture_drop: u32,
+    /// The upscaler mode (`upscaler_mode` in `settings.ini`): the render
+    /// size the picture is drawn at before it is upscaled.
+    pub upscaler_mode: &'static str,
+    /// The draw distance scale (`draw_scale`), which also raises small-object
+    /// culling below 100%.
+    pub draw_scale: &'static str,
+    /// Ambient pedestrian and scenario spawn density (`crowd_density`).
+    pub crowd_density: &'static str,
+    /// Road and parked vehicle spawn density (`traffic_density`).
+    pub traffic_density: &'static str,
+}
+
+/// The low-VRAM profile: half-resolution drawing (DLSS/FSR performance mode
+/// at 1080p is 960x540), the coarsest streamed textures the title offers,
+/// and every CPU-side population and draw-distance cut the layer can make
+/// live. Only a card [`low_vram`] names takes it.
+pub const LOW_VRAM_PLAN: LowVramPlan = LowVramPlan {
+    console: "series-s",
+    texture_drop: 2,
+    upscaler_mode: "performance",
+    draw_scale: "70%",
+    crowd_density: "50%",
+    traffic_density: "50%",
+};
 
 // What was given up and what went past the target, since the last line.
 const LOOKS: usize = 0;
@@ -441,5 +580,44 @@ mod tests {
     fn the_target_is_unchanged_by_the_upscaler_room() {
         let f = Figures { budget: EIGHT_GB_BUDGET, system: EIGHT_GB_BUDGET, used: 0 };
         assert_eq!(f.target(), EIGHT_GB_BUDGET - EIGHT_GB_BUDGET / 16);
+    }
+
+    #[test]
+    fn four_gigabyte_cards_are_low() {
+        const GIB: u64 = 1 << 30;
+        // An RTX 2050 4 GB as DXGI describes it: a little under 4 GiB.
+        let physical = 4 * GIB - (128 << 20);
+        assert!(low_vram_at(physical, Some(3 * GIB)));
+        // The same card sharing its memory with a browser.
+        assert!(low_vram_at(physical, Some(2 * GIB)));
+        // Read before the device is made, with no budget asked yet.
+        assert!(low_vram_at(physical, None));
+        // A 6 GB card is not, nor is anything with a larger budget.
+        assert!(!low_vram_at(6 * GIB, Some(5 * GIB)));
+        assert!(!low_vram_at(8 * GIB, Some(7 * GIB)));
+        assert!(!low_vram_at(6 * GIB, None));
+        // A card whose size did not come through is read by its budget.
+        assert!(low_vram_at(0, Some(3 * GIB)));
+        assert!(!low_vram_at(0, Some(6 * GIB)));
+        assert!(!low_vram_at(0, None));
+        // The plan asks for the lighter console and the coarsest textures.
+        assert_eq!(LOW_VRAM_PLAN.console, "series-s");
+        assert_eq!(LOW_VRAM_PLAN.texture_drop, MOST_TEXTURE_DROP);
+    }
+}
+
+#[cfg(test)]
+mod low_vram {
+    //! The layer's own settings read before the device is made
+    //! (`larp_hle::settings::load`), so the card's size comes from DXGI
+    //! alone there and the answer is kept once the system has figures.
+
+    #[test]
+    fn a_card_is_read_without_a_device_of_ours() {
+        let memory = super::adapter_memory();
+        // The machine the tests run on may have no card; either way this must
+        // not make a D3D12 device of ours (`super::host::host()` does, and
+        // `host` makes a second one after the process's).
+        assert!(memory < (1 << 40));
     }
 }

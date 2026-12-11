@@ -250,6 +250,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_DLSS_INT8_DIR",
     "LARP_OWNED",
     "LARP_RT",
+    "LARP_LOW_VRAM",
     "LARP_SUBRENDER_WORKERS",
     "LARP_LAZY_PIPELINES",
     "LARP_PERF_OVERLAY",
@@ -445,6 +446,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
 
     child
         .env("LARP_RT", "hardware")
+        .env("LARP_LOW_VRAM", if launch.low_vram { "1" } else { "0" })
         .env(
             "LARP_SUBRENDER_WORKERS",
             launch.subrender_workers.to_string(),

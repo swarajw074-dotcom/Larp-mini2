@@ -410,6 +410,7 @@ export const zhCN: Readonly<Record<string, string>> = {
   "Click LS": "按下左摇杆",
   "Combat & Actions": "战斗与动作",
   "Command recording threads. Recommended: 5–8 workers.": "用于记录渲染命令的工作线程数。建议设为 5–8。",
+  "Command recording threads (valid range: 4–8; runtime clamps outside this range). A 4-core laptop CPU is fastest at 4–5; a 6-core or better at 6–8.": "记录渲染命令的线程数（有效范围 4–8，超出会被限制）。4 核笔记本 CPU 用 4–5 最快；6 核及以上用 6–8。",
   "Compiled shaders and pipeline cache": "已编译的着色器和管线缓存",
   "Console Profile": "主机预设",
   "Context interact, partner menu, and headlights fallback (E or Right).": "情境交互、同伴菜单或备用车灯开关（E 或方向键右）。",
