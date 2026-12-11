@@ -329,6 +329,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             updater::cleanup_old_launcher();
+            // A developer's data folder, for debug builds only: a release must
+            // never move a player's config, saves and WebView profile to F:.
             let user_data = Path::new("F:/UserData");
             let portable = std::env::current_exe()
                 .ok()
@@ -336,7 +338,7 @@ fn main() {
                 .filter(|dir| dir.join("launcher-config.json").is_file());
             let base = if let Some(dir) = portable {
                 dir
-            } else if user_data.is_dir() {
+            } else if cfg!(debug_assertions) && user_data.is_dir() {
                 user_data.join("larp-launcher")
             } else {
                 app.path().app_config_dir()?
