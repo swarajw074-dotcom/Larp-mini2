@@ -183,6 +183,43 @@ fn lock() -> std::sync::MutexGuard<'static, Option<Ring>> {
     RING_STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// The `Pad` group's frames for the controller's speaker (`super::speaker`),
+/// played on channels 1 and 2 beside the haptics.
+static SPEAKER_RING: Mutex<Option<Ring>> = Mutex::new(None);
+/// The speaker's linear gain, as f32 bits.
+static SPEAKER_GAIN: AtomicU32 = AtomicU32::new(0);
+
+fn speaker_lock() -> std::sync::MutexGuard<'static, Option<Ring>> {
+    SPEAKER_RING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// One frame of `Pad` (`super::speaker::push`), on the title's mixer thread.
+pub(super) fn push_speaker(left: &[f32], right: &[f32]) {
+    if let Some(ring) = speaker_lock().as_mut() {
+        ring.push(left, right);
+    }
+}
+
+/// What the speaker had waiting, dropped (it stopped).
+pub(super) fn clear_speaker() {
+    if let Some(ring) = speaker_lock().as_mut() {
+        ring.clear();
+    }
+}
+
+/// [`interleave`] with the speaker's frames too: on channels 1 and 2 at
+/// `speaker_gain` (the haptics stay on 3 and 4).
+fn interleave_with_speaker(frames: &[[f32; 2]], gain: f32, speaker: &[[f32; 2]], speaker_gain: f32, channels: usize, out: &mut [f32]) {
+    interleave(frames, gain, channels, out);
+    if channels < 4 {
+        return;
+    }
+    for (frame, o) in speaker.iter().zip(out.chunks_exact_mut(channels)) {
+        o[0] = (frame[0] * speaker_gain).clamp(-1.0, 1.0);
+        o[1] = (frame[1] * speaker_gain).clamp(-1.0, 1.0);
+    }
+}
+
 /// Writes `frames` (stereo, before gain) into `out`, an interleaved buffer of
 /// `channels` channels, on channels 3 and 4; every other channel is zero.
 fn interleave(frames: &[[f32; 2]], gain: f32, channels: usize, out: &mut [f32]) {
@@ -249,12 +286,55 @@ unsafe extern "system" fn output_step(group: usize) -> usize {
         unsafe {
             if pad_haptics_group(base) == Some(group) {
                 take(group);
+            } else if super::speaker::live()
+                && super::speaker::group().and_then(|i| group_at(base, i as usize)) == Some(group)
+            {
+                take_speaker(group);
             }
         }
     }
     let original = TRAMPOLINE.load(Ordering::Relaxed);
     // SAFETY: our trampoline executes the displaced prologue and jumps back.
     unsafe { std::mem::transmute::<usize, unsafe extern "system" fn(usize) -> usize>(original)(group) }
+}
+
+/// The group at `index` of the title's manager, once it has one there.
+///
+/// # Safety
+/// The title's image is mapped at `base`.
+unsafe fn group_at(base: usize, index: usize) -> Option<usize> {
+    // SAFETY: as in `pad_haptics_group`.
+    unsafe {
+        let manager = std::ptr::read_volatile((base + MANAGER) as *const usize);
+        if manager == 0 {
+            return None;
+        }
+        let count = std::ptr::read_volatile((manager + GROUP_COUNT) as *const u32) as usize;
+        let groups = std::ptr::read_volatile((manager + GROUPS) as *const usize);
+        (index < count && groups != 0).then(|| groups + index * GROUP_SIZE)
+    }
+}
+
+/// Copies the `Pad` group's frame (mono: its one channel on both sides) into
+/// the speaker's ring.
+///
+/// # Safety
+/// `group` is the title's `Pad` group, during its output step.
+unsafe fn take_speaker(group: usize) {
+    // SAFETY: fields of the title's group; its buffers hold FRAME floats each.
+    unsafe {
+        let channels = std::ptr::read_volatile((group + GROUP_CHANNELS) as *const u32) as usize;
+        let buffers = (group + GROUP_BUFFERS) as *const *const f32;
+        if channels == 0 {
+            return;
+        }
+        let left = *buffers;
+        let right = if channels >= 2 { *buffers.add(1) } else { left };
+        if left.is_null() || right.is_null() {
+            return;
+        }
+        push_speaker(std::slice::from_raw_parts(left, FRAME), std::slice::from_raw_parts(right, FRAME));
+    }
 }
 
 /// Copies the group's frame into the ring.
@@ -303,6 +383,7 @@ fn start_player() {
         return;
     }
     *lock() = Some(Ring::new(RING));
+    *speaker_lock() = Some(Ring::new(RING));
     ACTIVE.store(true, Ordering::Release);
     if let Err(e) = std::thread::Builder::new()
         .name("larp-haptics".into())
@@ -433,6 +514,7 @@ pub(super) fn set_live_mode(mode: &str) -> bool {
 #[cfg(windows)]
 pub(super) fn stop() {
     STOPPING.store(true, Ordering::Release);
+    super::speaker::release();
     ACTIVE.store(false, Ordering::Release);
     if let Some(ring) = lock().as_mut() {
         ring.clear();
@@ -540,6 +622,11 @@ pub(super) unsafe fn apply_asked(base: usize, size: usize) {
         VirtualProtect(at as *const _, patch.len(), old, &mut old);
     }
     HOOKED.store(true, Ordering::Release);
+    if super::speaker::wanted() {
+        SPEAKER_GAIN.store(super::speaker::gain().to_bits(), Ordering::Relaxed);
+        // SAFETY: the same image, nothing of it running yet.
+        unsafe { pad_speaker::place(base, size) };
+    }
     if setting == HapticsSetting::ForceOn || super::playstation::present() {
         start_player();
     } else {
@@ -552,7 +639,7 @@ pub(super) unsafe fn apply_asked(base: usize, size: usize) {
 /// Plays the ring on the controller's audio endpoint.
 #[cfg(windows)]
 mod player {
-    use super::{BACKLOG, GAIN, LOG, RATE, STOPPING, interleave, lock};
+    use super::{BACKLOG, GAIN, LOG, RATE, STOPPING, lock};
     use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
 
@@ -749,6 +836,16 @@ mod player {
             );
             let target = TARGET_FRAMES.min(size);
             let mut frames = vec![[0f32; 2]; size as usize];
+            let mut speaker = vec![[0f32; 2]; size as usize];
+            // The pad's speaker plays while this endpoint does.
+            struct Open;
+            impl Drop for Open {
+                fn drop(&mut self) {
+                    super::super::speaker::endpoint(false);
+                }
+            }
+            super::super::speaker::endpoint(true);
+            let _open = Open;
             let mut mixed = vec![0f32; size as usize * channels];
             let mut logged = Instant::now();
             let (mut played, mut starved) = (0u64, 0u64);
@@ -769,6 +866,7 @@ mod player {
                     };
                     ring.trim(BACKLOG);
                     let got = ring.pop_into(&mut frames[..want]);
+                    frames[got..want].fill([0.0; 2]);
                     let stats = (ring.frames, ring.dropped, ring.peak);
                     if LOG.load(Ordering::Relaxed) && logged.elapsed() >= Duration::from_secs(5) {
                         ring.frames = 0;
@@ -777,13 +875,21 @@ mod player {
                     }
                     (got, stats)
                 };
+                // The speaker's frames beside them (as many as there are).
+                let spoken = super::speaker_lock().as_mut().map_or(0, |ring| {
+                    ring.trim(BACKLOG);
+                    ring.pop_into(&mut speaker[..want])
+                });
+                speaker[spoken..want].fill([0.0; 2]);
+                let got = got.max(spoken);
                 // Nothing to play: let the endpoint run dry (it plays silence)
                 // rather than add latency ahead of the next haptic sound.
                 if got > 0 {
                     let data = render.GetBuffer(got as u32)?;
                     let gain = f32::from_bits(GAIN.load(Ordering::Relaxed));
+                    let speaker_gain = f32::from_bits(super::SPEAKER_GAIN.load(Ordering::Relaxed));
                     let out = &mut mixed[..got * channels];
-                    interleave(&frames[..got], gain, channels, out);
+                    super::interleave_with_speaker(&frames[..got], gain, &speaker[..got], speaker_gain, channels, out);
                     if float {
                         std::ptr::copy_nonoverlapping(out.as_ptr(), data.cast::<f32>(), out.len());
                     } else {
@@ -831,6 +937,268 @@ pub(super) fn install() {
     };
     // SAFETY: called while the HLE modules are set up, before the title runs.
     unsafe { apply_asked(base, crate::runtime::image_size(base)) };
+}
+
+/// The PS5 build's pad-speaker routing in the Xbox build (`super::speaker`):
+/// the mono `Pad` group made right after `PadHaptics`, and the voice mixer's
+/// choice of a route-6 voice's route read from our values, so the
+/// pad-speaker sounds move between the TV and the pad at run time. For
+/// the retail build (b99f876b...) only: every site is compared before any is
+/// written, and each change alone leaves the title as it was while the
+/// speaker is not live. The addresses are those larp's private build placed
+/// (ported from lobomfz/VIctory-xmem#589).
+#[cfg(windows)]
+mod pad_speaker {
+    use super::{GROUP_COUNT, GROUP_SIZE, GROUPS, MANAGER};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// The function that makes the `PadHaptics` group `()`, and its first 6
+    /// bytes (`push rsi; push rdi; sub rsp, 38h`, position independent).
+    const HAPTICS_MADE: usize = 0x5cb_2fd0;
+    const HAPTICS_MADE_ENTRY: [u8; 6] = [0x56, 0x57, 0x48, 0x83, 0xec, 0x38];
+    /// `create(manager, name, channels, flag, byte, size) -> group`, the mix
+    /// bus setup `(index, channels, flag)` (the group's index at +0x7d4), and
+    /// `(manager, group)` appending to the render list (count u32 at +0x12d0,
+    /// room for 18: +0x1240 to +0x12d0; the title checks no bound).
+    const GROUP_CREATE: usize = 0x180_e380;
+    const GROUP_SETUP: usize = 0x83_fcd0;
+    const GROUP_INDEX_AT: usize = 0x7d4;
+    const RENDER_ADD: usize = 0x58f_baa0;
+    const RENDER_COUNT_AT: usize = 0x12d0;
+    const RENDER_CAPACITY: u32 = 18;
+    /// `mov edi, 2` in the voice mixer: a route-6 voice made a route-2 one.
+    const REMAP: usize = 0x4de_69cf;
+    const REMAP_OLD: [u8; 5] = [0xbf, 0x02, 0x00, 0x00, 0x00];
+    /// `je +0x3f6`: the mixer's route-6 branch, which mixes into no group on
+    /// this build; the PS5 build's voice takes the normal path.
+    const ROUTE_BRANCH: usize = 0x4de_6bc0;
+    const ROUTE_BRANCH_OLD: [u8; 6] = [0x0f, 0x84, 0xf6, 0x03, 0x00, 0x00];
+    /// The route lookup's jump table (32-bit displacements from it, one per
+    /// route from 2: `lea r9d, [rdx-2]`), route 6's entry (the fifth), and
+    /// where it leads (a `ret` with eax 0).
+    const ROUTE_TABLE: usize = 0x674_f470;
+    const ROUTE_ENTRY: usize = 0x674_f480;
+    const ROUTE_FALLBACK: usize = 0x4de_7317;
+    /// A 6-byte no-op (`nop word [rax+rax+0]`).
+    const NOP6: [u8; 6] = [0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00];
+
+    static IMAGE: AtomicUsize = AtomicUsize::new(0);
+    /// The original `PadHaptics` maker (its 6 bytes, then a jump back).
+    static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
+    /// The manager `Pad` was made for (made once per manager).
+    static PAD_MANAGER: AtomicUsize = AtomicUsize::new(0);
+
+    /// The PS5 build's controller-speaker mix group.
+    const PAD_NAME: &[u8] = b"Pad\0";
+
+    /// A jump to `to` through the 8 bytes after it (`jmp [rip+0]`).
+    fn jump(to: usize) -> [u8; 14] {
+        let mut j = [0xff, 0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        j[6..].copy_from_slice(&(to as u64).to_le_bytes());
+        j
+    }
+
+    /// `push rax; mov rax, slot; mov edi, [rax]; pop rax; ret`: the route a
+    /// route-6 voice takes, in place of `mov edi, 2`.
+    fn route_stub(slot: usize) -> Vec<u8> {
+        let mut s = vec![0x50, 0x48, 0xb8];
+        s.extend_from_slice(&(slot as u64).to_le_bytes());
+        s.extend_from_slice(&[0x8b, 0x38, 0x58, 0xc3]);
+        s
+    }
+
+    /// `mov rax, slot; mov eax, [rax]; ret`: the group route 6 leads to.
+    fn route_group_stub(slot: usize) -> Vec<u8> {
+        let mut s = vec![0x48, 0xb8];
+        s.extend_from_slice(&(slot as u64).to_le_bytes());
+        s.extend_from_slice(&[0x8b, 0x00, 0xc3]);
+        s
+    }
+
+    /// A page of ours within reach of 32-bit displacements from the image
+    /// at `base` (below it, as close as is free).
+    fn near_page(base: usize) -> Option<usize> {
+        use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc};
+        const STEP: usize = 0x1_0000;
+        let start = base & !(STEP - 1);
+        for i in 1..0x4000usize {
+            let Some(at) = start.checked_sub(i * STEP) else { break };
+            // SAFETY: a request for a fresh page of our own at a free address.
+            let page = unsafe { VirtualAlloc(at as *const _, STEP, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE) };
+            if !page.is_null() {
+                return Some(page as usize);
+            }
+        }
+        None
+    }
+
+    /// `bytes` written at `at`, made writable for the write and put back.
+    ///
+    /// # Safety
+    /// `at` is code of the mapped image that nothing runs yet.
+    unsafe fn write(at: usize, bytes: &[u8]) -> bool {
+        use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
+        let mut old = 0;
+        // SAFETY: as the caller says.
+        unsafe {
+            if VirtualProtect(at as *const _, bytes.len(), PAGE_EXECUTE_READWRITE, &mut old) == 0 {
+                return false;
+            }
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), at as *mut u8, bytes.len());
+            VirtualProtect(at as *const _, bytes.len(), old, &mut old);
+        }
+        true
+    }
+
+    /// A 32-bit displacement from `from` to `to`, if in reach.
+    fn rel32(from: usize, to: usize) -> Option<[u8; 4]> {
+        i32::try_from(to as i64 - from as i64).ok().map(i32::to_le_bytes)
+    }
+
+    /// Places the routing: route 6's table entry at a stub that reads the
+    /// speaker's group, the mixer's route-6 branch made a no-op, the
+    /// mixer's `mov edi, 2` a call of a stub that reads the speaker's route,
+    /// and the `PadHaptics` maker detoured to make `Pad` after it.
+    ///
+    /// # Safety
+    /// The image of `size` bytes at `base` stays mapped and nothing of it runs yet.
+    pub(super) unsafe fn place(base: usize, size: usize) {
+        let Some(fallback) = rel32(base + ROUTE_TABLE, base + ROUTE_FALLBACK) else { return };
+        let sites: [(usize, &[u8]); 4] =
+            [(ROUTE_ENTRY, &fallback), (ROUTE_BRANCH, &ROUTE_BRANCH_OLD), (REMAP, &REMAP_OLD), (HAPTICS_MADE, &HAPTICS_MADE_ENTRY)];
+        // SAFETY: inside the mapped image (each checked against `size`).
+        let other = sites.iter().find(|(rva, bytes)| {
+            rva + bytes.len() > size || unsafe { std::slice::from_raw_parts((base + rva) as *const u8, bytes.len()) } != *bytes
+        });
+        if let Some((rva, _)) = other {
+            tracing::warn!(
+                "DualSense speaker: the title's code at +{rva:#x} is not the code it was written for (another build?); the pad-speaker sounds stay on the TV"
+            );
+            return;
+        }
+        let Some(page) = near_page(base) else {
+            tracing::warn!("DualSense speaker: no page within reach of the title; the pad-speaker sounds stay on the TV");
+            return;
+        };
+        let (route, route_group) = super::super::speaker::slots();
+        // The page: the group stub at +0, the route stub at +32, the hook's
+        // jump at +64, the original maker (its 6 bytes, a jump back) at +96.
+        let (group_at, route_at, hook_at, original_at) = (page, page + 32, page + 64, page + 96);
+        let mut original = HAPTICS_MADE_ENTRY.to_vec();
+        original.extend_from_slice(&jump(base + HAPTICS_MADE + HAPTICS_MADE_ENTRY.len()));
+        let (Some(entry), Some(call), Some(detour)) = (
+            rel32(base + ROUTE_TABLE, group_at),
+            rel32(base + REMAP + 5, route_at),
+            rel32(base + HAPTICS_MADE + 5, hook_at),
+        ) else {
+            tracing::warn!("DualSense speaker: our page is out of reach; the pad-speaker sounds stay on the TV");
+            return;
+        };
+        // SAFETY: our page; then the sites compared above, nothing running yet.
+        let placed = unsafe {
+            for (at, bytes) in [
+                (group_at, route_group_stub(route_group)),
+                (route_at, route_stub(route)),
+                (hook_at, jump(made as extern "system" fn(usize, usize, usize, usize) -> u64 as usize).to_vec()),
+                (original_at, original),
+            ] {
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), at as *mut u8, bytes.len());
+            }
+            IMAGE.store(base, Ordering::Release);
+            ORIGINAL.store(original_at, Ordering::Release);
+            let mut call_bytes = [0xe8u8, 0, 0, 0, 0];
+            call_bytes[1..].copy_from_slice(&call);
+            let mut detour_bytes = [0xe9u8, 0, 0, 0, 0, 0x90];
+            detour_bytes[1..5].copy_from_slice(&detour);
+            write(base + ROUTE_ENTRY, &entry)
+                && write(base + ROUTE_BRANCH, &NOP6)
+                && write(base + REMAP, &call_bytes)
+                && write(base + HAPTICS_MADE, &detour_bytes)
+        };
+        if placed {
+            tracing::info!("DualSense speaker: the PS5 build's pad-speaker routing is in (LARP_DS_SPEAKER, LARP_DS_SPEAKER_GAIN_DB)");
+        } else {
+            tracing::warn!("DualSense speaker: the title's code would not become writable; the pad-speaker sounds stay on the TV");
+        }
+    }
+
+    /// In place of the function that makes `PadHaptics`: it, then `Pad`.
+    extern "system" fn made(a: usize, b: usize, c: usize, d: usize) -> u64 {
+        // SAFETY: the function as it was, with the title's arguments.
+        let original: extern "system" fn(usize, usize, usize, usize) -> u64 =
+            unsafe { std::mem::transmute(ORIGINAL.load(Ordering::Acquire)) };
+        let result = original(a, b, c, d);
+        // SAFETY: on the thread that makes the title's mix groups, right
+        // after it made `PadHaptics`.
+        unsafe { make_pad() };
+        result
+    }
+
+    /// Makes the mono `Pad` group as the title makes its routed groups: the
+    /// manager's `create`, the mix bus setup, the render list. Once per
+    /// manager; not when the render list is full.
+    ///
+    /// # Safety
+    /// On the thread that makes the title's mix groups, while it makes them.
+    unsafe fn make_pad() {
+        let base = IMAGE.load(Ordering::Acquire);
+        // SAFETY: (the whole block) the title's globals and its manager's
+        // fields; the calls are the title's own, with the arguments it passes
+        // them for its groups.
+        unsafe {
+            let manager = std::ptr::read_volatile((base + MANAGER) as *const usize);
+            if manager == 0 || PAD_MANAGER.load(Ordering::Acquire) == manager {
+                return;
+            }
+            let listed = std::ptr::read_volatile((manager + RENDER_COUNT_AT) as *const u32);
+            if listed >= RENDER_CAPACITY {
+                tracing::warn!(listed, "DualSense speaker: the mixer's render list is full, Pad is not made");
+                return;
+            }
+            type Create = extern "system" fn(usize, *const u8, u32, u8, u8, u32) -> usize;
+            type Setup = extern "system" fn(u32, u32, u8);
+            type Add = extern "system" fn(usize, usize);
+            let create: Create = std::mem::transmute(base + GROUP_CREATE);
+            let setup: Setup = std::mem::transmute(base + GROUP_SETUP);
+            let add: Add = std::mem::transmute(base + RENDER_ADD);
+            // Mono, as the PS5 build's `Pad`; the rest as `PadHaptics`.
+            let group = create(manager, PAD_NAME.as_ptr(), 1, 1, 0, u32::MAX);
+            let groups = std::ptr::read_volatile((manager + GROUPS) as *const usize);
+            let count = std::ptr::read_volatile((manager + GROUP_COUNT) as *const u32) as usize;
+            let offset = group.wrapping_sub(groups);
+            let index = offset / GROUP_SIZE;
+            if group == 0 || groups == 0 || !offset.is_multiple_of(GROUP_SIZE) || index >= count {
+                tracing::warn!("DualSense speaker: Pad was not made; the pad-speaker sounds stay on the TV");
+                return;
+            }
+            let own = std::ptr::read_volatile((group + GROUP_INDEX_AT) as *const u32);
+            setup(own, 1, 1);
+            add(manager, group);
+            PAD_MANAGER.store(manager, Ordering::Release);
+            super::super::speaker::made(index as u32);
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn stubs_and_entry() {
+            let slot = 0x1122_3344_5566_7788usize;
+            let stub = route_stub(slot);
+            assert_eq!(stub[..3], [0x50, 0x48, 0xb8]);
+            assert_eq!(stub[3..11], slot.to_le_bytes());
+            assert_eq!(stub[11..], [0x8b, 0x38, 0x58, 0xc3]);
+            let stub = route_group_stub(slot);
+            assert_eq!(stub[..2], [0x48, 0xb8]);
+            assert_eq!(stub[2..10], slot.to_le_bytes());
+            assert_eq!(stub[10..], [0x8b, 0x00, 0xc3]);
+            // Route 6's entry is the fifth of a table indexed by route - 2.
+            assert_eq!(ROUTE_ENTRY - ROUTE_TABLE, (6 - 2) * 4);
+            assert_eq!(PAD_NAME, b"Pad\0");
+        }
+    }
 }
 
 #[cfg(test)]

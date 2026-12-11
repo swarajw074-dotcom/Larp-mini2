@@ -1007,6 +1007,11 @@ pub(super) fn rumble_report_with_lightbar(
                 r[common + 45] = green;
                 r[common + 46] = blue;
             }
+            // While the pad's speaker plays the PS5 build's pad-speaker
+            // sounds (USB only), its audio routing unmutes it.
+            if !bluetooth && super::speaker::live() {
+                super::speaker::add_routing(&mut r, common);
+            }
         }
         Sony::DualShock4 => {
             if let Some([red, green, blue]) = lightbar
@@ -1728,6 +1733,8 @@ mod host {
             right: [0xFF; 11],
         };
         let mut sent_lightbar: Option<[u8; 3]> = None;
+        // The speaker's audio routing last sent (`super::super::speaker`).
+        let mut speaker_sent = None;
         let mut write_failed = false;
         // Clear any leftover adaptive-trigger resistance from a previous
         // session before the title sets new effects (#1285).
@@ -1742,7 +1749,10 @@ mod host {
             let wanted_triggers = triggers();
             let lightbar = lightbar();
             let need_lightbar = lightbar.is_some() && lightbar != sent_lightbar;
-            if (wanted != sent || wanted_triggers != sent_triggers || need_lightbar)
+            let need_speaker = kind == Sony::DualSense
+                && !bluetooth
+                && super::super::speaker::routing_due(&mut speaker_sent);
+            if (wanted != sent || wanted_triggers != sent_triggers || need_lightbar || need_speaker)
                 && reports.output > 0
                 && !wrote.is_null()
             {

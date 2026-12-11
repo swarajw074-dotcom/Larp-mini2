@@ -35,6 +35,7 @@ pub(crate) mod menumouse;
 pub mod mnk;
 pub mod playstation;
 mod haptics;
+mod speaker;
 mod ps5_trigger;
 mod touchpad;
 pub(crate) use mnk::aim_settings;
