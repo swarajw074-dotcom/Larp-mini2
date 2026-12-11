@@ -47,6 +47,7 @@ export interface LaunchOptions {
   subrenderWorkers: number
   lazyPipelines: boolean
   perfOverlay: boolean
+  perfOverlayOpacity: number
   hidePipelineBanner: boolean
   autoMinimize: boolean
   gameLanguage: string

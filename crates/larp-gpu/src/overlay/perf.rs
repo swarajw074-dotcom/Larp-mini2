@@ -43,6 +43,25 @@ impl Size {
 static TOGGLES: AtomicU32 = AtomicU32::new(UNREAD);
 const UNREAD: u32 = u32::MAX;
 
+pub(super) fn opacity() -> f32 {
+    static OPACITY: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *OPACITY.get_or_init(|| {
+        std::env::var("LARP_PERF_OVERLAY_OPACITY").ok().as_deref().map_or(1.0, parse_opacity)
+    })
+}
+
+fn parse_opacity(value: &str) -> f32 {
+    value.trim().parse::<f32>().ok().filter(|value| value.is_finite()).unwrap_or(1.0).clamp(0.5, 1.0)
+}
+
+#[test]
+fn opacity_bounds() {
+    assert_eq!(parse_opacity("0.75"), 0.75);
+    assert_eq!(parse_opacity("0"), 0.5);
+    assert_eq!(parse_opacity("2"), 1.0);
+    assert_eq!(parse_opacity("NaN"), 1.0);
+}
+
 /// [`TOGGLES`], read from the environment the first time.
 fn toggles() -> u32 {
     let t = TOGGLES.load(Ordering::Acquire);

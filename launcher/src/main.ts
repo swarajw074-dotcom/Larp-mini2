@@ -862,6 +862,10 @@ function formatSliderReadout(
   key: string,
   val: string,
 ): { text: string; isDefault: boolean; index: number; min: number; max: number; pct: number } {
+  if (key === 'perfOverlayOpacity') {
+    const index = Math.min(100, Math.max(50, Math.round(Number(val) * 100)))
+    return { text: `${index}%`, isDefault: index === 100, index, min: 50, max: 100, pct: (index - 50) * 2 }
+  }
   if (key === 'upscaler_sharpening') {
     const steps = ['off', '0.1', '0.2', '0.3', '0.4', '0.5', '0.6', '0.7', '0.8', '0.9', '1']
     if (val === 'default') return { text: 'Auto (0.2)', isDefault: true, index: 2, min: 0, max: 10, pct: 20 }
@@ -1325,6 +1329,17 @@ function renderPlay(): string {
  * SETTINGS VIEW (Downhill Revived Style: Clean Tabs, Flat Rows, Auto-Save)
  * ============================================================================ */
 
+function renderSlider(id: string, key: string, label: string, value: string, disabled: boolean): string {
+  const sl = formatSliderReadout(key, value)
+  return `
+    <div class="slider-control">
+      <input type="range" id="${id}" class="slider-input ${sl.isDefault ? 'is-default' : ''}"
+        data-slider="${esc(key)}" min="${sl.min}" max="${sl.max}" step="1" value="${sl.index}"
+        style="--fill:${sl.pct}%" aria-label="${esc(label)}"${disabled ? ' disabled' : ''}>
+      <span class="slider-readout ${sl.isDefault ? 'is-default' : ''}" id="slider-readout-${esc(key)}">${esc(sl.text)}</span>
+    </div>`
+}
+
 function renderTitleSettingRow(def: Definition): string {
   const isRes = def.launchOnly && def.key === 'resolution'
   const current = isRes ? config.launch.resolution : settingValue(def.key)
@@ -1337,14 +1352,7 @@ function renderTitleSettingRow(def: Definition): string {
   let cellClass = 'setting-control-cell'
 
   if (!isRes && (def.key === 'upscaler_sharpening' || def.key === 'gamma')) {
-    const sl = formatSliderReadout(def.key, current)
-    controlHtml = `
-      <div class="slider-control">
-        <input type="range" id="${id}" class="slider-input ${sl.isDefault ? 'is-default' : ''}"
-          data-slider="${esc(def.key)}" min="${sl.min}" max="${sl.max}" step="1" value="${sl.index}"
-          style="--fill:${sl.pct}%" aria-label="${esc(def.label)}"${dim.disabled ? ' disabled' : ''}>
-        <span class="slider-readout ${sl.isDefault ? 'is-default' : ''}" id="slider-readout-${esc(def.key)}">${esc(sl.text)}</span>
-      </div>`
+    controlHtml = renderSlider(id, def.key, def.label, current, dim.disabled)
   } else if (!isRes && segmentedTitleControls[def.key]) {
     const segOptions = def.key === 'frame_generation' ? frameGenerationOptions() : segmentedTitleControls[def.key]
     controlHtml = renderSegmentedHtml('setting', def.key, current, segOptions, dim.disabled)
@@ -1472,6 +1480,8 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
         <input id="${id}" type="checkbox" data-option="${esc(field.key)}"${val ? ' checked' : ''}${dim.disabled ? ' disabled' : ''}>
         <span class="switch-track"></span>
       </label>`
+  } else if (field.key === 'perfOverlayOpacity') {
+    controlHtml = renderSlider(id, field.key, t(field.label), String(val), dim.disabled)
   } else {
     cellClass += ' num-cell'
     controlHtml = `
@@ -2344,8 +2354,7 @@ function renderSettings(): string {
     </div>`
 }
 
-function syncSliderInPlace(key: string): void {
-  const current = settingValue(key)
+function syncSliderInPlace(key: string, current = settingValue(key)): void {
   const slider = document.querySelector<HTMLInputElement>(`input[data-slider="${CSS.escape(key)}"]`)
   if (!slider) return
   const sl = formatSliderReadout(key, current)
@@ -2358,7 +2367,7 @@ function syncSliderInPlace(key: string): void {
     readout.classList.toggle('is-default', sl.isDefault)
   }
   const row = slider.closest<HTMLElement>('.setting-row')
-  if (row) row.classList.toggle('is-modified', isTitleModified(key))
+  if (row) row.classList.toggle('is-modified', key === 'perfOverlayOpacity' ? !sl.isDefault : isTitleModified(key))
 }
 
 function refreshSettingsViewPreservingFocus(): void {
@@ -3989,6 +3998,8 @@ function wireEvents(): void {
     } else if (target.dataset.setting) {
       saveTitleSetting(target.dataset.setting, target.value)
       refreshSettingsViewPreservingFocus()
+    } else if (target.dataset.slider === 'perfOverlayOpacity') {
+      setLaunchOptionValue('perfOverlayOpacity', Number(target.value) / 100)
     } else if (target.dataset.option) {
       handleLaunchInput(target, target.dataset.option as keyof LaunchOptions)
     } else if (target.dataset.kbBool && bindingsState) {
@@ -4047,6 +4058,8 @@ function wireEvents(): void {
       } else if (key === 'gamma') {
         saveTitleSetting(key, String(idx), undefined, 180)
         syncSliderInPlace(key)
+      } else if (key === 'perfOverlayOpacity') {
+        syncSliderInPlace(key, String(idx / 100))
       }
     } else if (target.dataset.kbRange && bindingsState) {
       const key = target.dataset.kbRange as 'aimSensitivity' | 'sensitivity'
