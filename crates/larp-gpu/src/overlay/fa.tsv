@@ -1,0 +1,471 @@
+ ({0}x requested; Intel caps XeSS FG at {1}x on non-Intel GPUs — 3x/4x require Intel Arc)	 (درخواست {0} برابر. XeSS FG روی کارت‌های غیر Intel حداکثر {1} برابر است و ۳ یا ۴ برابر به Intel Arc نیاز دارد)
+ Its most is {0}x.	 حداکثر {0} برابر است.
+0.1% low	کندترین ۰٫۱٪
+1 level down	یک سطح کمتر
+1% low	کندترین ۱٪
+1-button LS + RS press simultaneously.	فشردن هم‌زمان LS و RS با یک کلید.
+1:1 native mouse sensitivity (rad/count). Hotkeys: [ / ] adjust live.	حساسیت مستقیم ماوس به نسبت ۱:۱ (رادیان بر شمارش). با [ و ] هنگام بازی تنظیم کنید.
+2 levels down	دو سطح کمتر
+[ Press key... ]	[کلید را فشار دهید…]
+A frame rate the title keeps beside the cap; no reader of it was found.	مقداری که بازی کنار سقف فریم نگه می‌دارد. استفادهٔ آن در کد شناسایی نشده است.
+A second sharpening strength, of the advanced part; no reader of it was found.	تنظیم دوم شدت تیزسازی در بخش پیشرفته. استفادهٔ آن در کد شناسایی نشده است.
+Active ({0} upscalings, {1} SR fallbacks).	فعال ({0} ارتقای وضوح، {1} بازگشت به SR).
+Active: HDR10 (paper white {0} nits).	HDR10 فعال است (سفیدی مرجع: {0} نیت).
+Aim / Left Trigger	هدف‌گیری / ماشهٔ چپ
+Aim and speed vignette	تیرگی حاشیه در حرکت و هدف‌گیری
+Aim sensitivity	حساسیت هدف‌گیری
+AimSensitivity	حساسیت هدف‌گیری
+Aircraft Yaw Left (X)	گردش هواپیما به چپ (X)
+Aircraft Yaw Right (B)	گردش هواپیما به راست (B)
+alias pool, shared	مخزن اشتراکی alias
+Applies immediately and saves to bindings.ini. Hotkeys: F5 on-foot, F6 cursor, F8 auto-center, [/] sens.	فوری اعمال و در bindings.ini ذخیره می‌شود. میانبرها: F5 کنترل پیاده، F6 نشانگر، F8 دوربین خودرو و [ / ] حساسیت.
+Asynchronous compute	محاسبات ناهمگام
+auto	خودکار
+auto (1.5s)	خودکار (۱٫۵ ثانیه)
+Auto-Sprint (Optional)	دویدن خودکار (اختیاری)
+Back / Brake (LS Down)	عقب / ترمز (LS پایین)
+balanced	متعادل
+bind scratch, tables	بافر موقت و جدول‌های اتصال
+boost	تقویت
+borderless	بدون حاشیه
+Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Alt+Enter toggles while playing.	بدون حاشیه: تمام نمایشگر با Direct Flip و Alt+Tab فوری (پیش‌فرض). پنجره‌ای: قاب قابل جابه‌جایی. تغییر با Alt+Enter.
+Bound {0} -> {1} ({2}).	کلید {1} برای «{0}» ثبت شد ({2}).
+busiest thread	پرمشغله‌ترین رشته
+Button prompts	راهنمای دکمه‌ها
+Camera / Map (View)	دوربین / نقشه (View)
+cas	CAS
+Cleared {0} (saved {1}).	کلید «{0}» حذف و در {1} ذخیره شد.
+Cleared {0}, could not save ({1}).	کلید «{0}» حذف شد. ذخیره ممکن نشد ({1}).
+click	کلیک
+compiling	در حال کامپایل
+Compiling pipelines	در حال کامپایل پایپ‌لاین‌ها
+Controls	کنترل‌ها
+Could not bind {0} -> {1} ({2}).	اختصاص {1} به «{0}» ممکن نشد ({2}).
+Could not reset bindings.ini ({0}).	بازنشانی bindings.ini ممکن نشد ({0}).
+Could not save bindings.ini ({0}).	ذخیرهٔ bindings.ini ممکن نشد ({0}).
+Cover / Car Fire (RB)	پناه‌گیری / شلیک در خودرو (RB)
+Crouch / Horn (LS)	خم‌شدن / بوق (LS)
+Crowd density	تراکم جمعیت
+Crowd density hooks are unavailable for this build.	تغییر تراکم جمعیت در این نسخه پشتیبانی نمی‌شود.
+Cycle camera distance or open map in aircraft.	تغییر فاصلهٔ دوربین یا باز کردن نقشه در هواپیما.
+D-Pad Down	کلید جهت پایین
+D-Pad Down / Quick Navigation.	کلید جهت پایین / ناوبری سریع.
+D-Pad Left	کلید جهت چپ
+D-Pad Left / Vehicle Menu.	کلید جهت چپ / منوی خودرو.
+D-Pad Right / Context Interact / Partner Menu.	کلید جهت راست برای تعامل متناسب با موقعیت یا منوی همراه.
+D-Pad Right / Interact	کلید جهت راست / تعامل
+D-Pad Up (Phone)	کلید جهت بالا (تلفن)
+D-Pad Up / Cellphone.	کلید جهت بالا / تلفن همراه.
+Damage models	مدل‌های آسیب‌دیده
+Damage models of vehicles and objects.	مدل‌های آسیب‌دیدگی خودروها و اشیا.
+Dark screen edges	لبه‌های تیرهٔ تصویر
+Decal quality	کیفیت نقش‌های سطحی
+Decoration texture shift	کاهش وضوح بافت تزئینات
+Deep surface quality	کیفیت سطوح تغییرشکل‌پذیر
+default	پیش‌فرض
+default ({0})	پیش‌فرض ({0})
+Default: {0}. Applies immediately and saves to bindings.ini.	پیش‌فرض: {0}. فوری اعمال و در bindings.ini ذخیره می‌شود.
+Depth of field	عمق میدان
+Desired frame rate	نرخ فریم دلخواه
+Detail bias of vehicles.	مقدار جابه‌جایی سطح جزئیات خودروها.
+diagnostics	عیب‌یابی
+Display refreshes a frame; it sets the frame rate only while the frame-rate cap is 0.	تعداد نوسازی نمایشگر در هر فریم. وقتی سقف نرخ فریم صفر باشد، نرخ فریم را تعیین می‌کند.
+Distance scale of grass detail.	مقیاس فاصله‌ای که در آن جزئیات چمن دیده می‌شوند.
+Distance scale of object detail.	مقیاس فاصله‌ای که در آن جزئیات اشیا دیده می‌شوند.
+dlss	DLSS
+DLSS answers.	DLSS فعال است.
+DLSS generates {0} to each frame ({1}x); Streamline shows and paces them.	DLSS به ازای هر فریم {0} فریم تولید می‌کند ({1} برابر). Streamline فریم‌ها را زمان‌بندی و نمایش می‌دهد.
+DLSS sharpener	تیزکنندهٔ DLSS
+DLSS where the card has it, else FSR	DLSS، وگرنه FSR
+Draw distance scale	مقیاس فاصلهٔ ترسیم
+Driving Handbrake (A)	ترمز دستی (A)
+Enter / Exit Vehicle (Y)	سوار / پیاده شدن (Y)
+environment	متغیر محیطی
+Experimental, game build 1.0.2.1 only. Off: no dark vignette when aiming or moving fast; the exposure then stays as it is too.	آزمایشی، فقط نسخهٔ 1.0.2.1. با خاموش کردن، حاشیه هنگام هدف‌گیری یا حرکت سریع تیره نمی‌شود و نوردهی ثابت می‌ماند.
+Experimental, partial: if square blocks show, turn it back on. Off: the top, bottom and sides are not darkened.	آزمایشی و ناقص. با خاموش کردن، لبه‌ها تیره نمی‌شوند. اگر مربع دیده شد دوباره روشن کنید.
+Experimental. Off: no depth-of-field blur, everything stays in focus.	آزمایشی. با خاموش کردن، تاری عمق میدان حذف می‌شود و همه‌چیز واضح می‌ماند.
+Experimental. Off: skips heat shimmer distortion while keeping sky and atmosphere intact.	آزمایشی. در حالت خاموش، اعوجاج موج گرما بدون تغییر آسمان و جو حذف می‌شود.
+Experimental. Off: the corners of the picture are not darkened (the final pass runs a little slower).	آزمایشی. در حالت خاموش، گوشه‌ها تیره نمی‌شوند و مرحلهٔ نهایی کمی کندتر است.
+fed graphics heap	هیپ ورودی گرافیک
+Fell back to DLSS SR after driver refusals.	پس از رد شدن درخواست درایور، DLSS SR جایگزین شد.
+File: {0}	فایل: {0}
+First-person view	نمای اول‌شخص
+Fixed by {0} in the environment: not changed here.	مقدار را متغیر محیطی {0} تعیین می‌کند.
+Fixed by {0}={1} in the environment; the file's value is not used.	مقدار را متغیر محیطی {0}={1} تعیین می‌کند. مقدار فایل استفاده نمی‌شود.
+Focus / Special (LS+RS)	تمرکز / ویژه (LS+RS)
+Frame generation	تولید فریم
+frame generation	تولید فریم
+Frame generator	مولد فریم
+Frame-rate cap	سقف نرخ فریم
+Frames a second the title aims for: the frame interval it asks for and the least step of its game clock.	نرخ فریم هدف بازی. فاصلهٔ فریم‌ها و کوچک‌ترین گام ساعت بازی را تعیین می‌کند.
+fsr	FSR
+FSR answers.	FSR فعال است.
+FSR generates {0} to each frame ({1}x), by {2}.	FSR با {2} به ازای هر فریم {0} فریم تولید می‌کند ({1} برابر).
+FSR {0} answers.	FSR {0} فعال است.
+FSR's own sharpening (RCAS).	تیزسازی داخلی FSR (RCAS).
+full	کامل
+Fur display quality	کیفیت نمایش خز
+Gamma	گاما
+geometry pieces	قطعه‌های هندسه
+Given to the driver at the title's next frame.	در فریم بعدی به درایور فرستاده می‌شود.
+Global illumination quality	کیفیت نورپردازی سراسری
+Graphics quality preset	پیش‌تنظیم کیفیت گرافیک
+Grass detail distance	فاصلهٔ جزئیات چمن
+Grass shadows	سایه‌های چمن
+Hair memory budget	سهم حافظهٔ مو
+Hair simulation quality	کیفیت شبیه‌سازی مو
+HDR10 output (BT.2020 PQ). Requires Windows HDR turned on for your display; falls back cleanly to SDR otherwise.	خروجی HDR10 با BT.2020 PQ. به فعال بودن HDR نمایشگر در ویندوز نیاز دارد. در غیر این صورت از SDR استفاده می‌شود.
+heaps' free space	فضای آزاد هیپ‌ها
+Heat haze	موج گرما
+Height of the water reflection.	ارتفاع تصویر بازتاب روی آب.
+Height-map shadow quality	کیفیت سایهٔ نقشهٔ ارتفاع
+high	زیاد
+High-detail vehicles	خودروهای پرجزئیات
+Highest texture quality of people's props.	بیشترین کیفیت بافت وسایل شخصیت‌ها.
+Highest texture quality of people.	بیشترین کیفیت بافت شخصیت‌ها.
+Highest texture quality of vehicles.	بیشترین کیفیت بافت خودروها.
+Highest texture quality of weapons.	بیشترین کیفیت بافت سلاح‌ها.
+hold	نگه‌داشتن
+Hold under NativeAim=1 for a steady 360-degree Right Stick with mouse (hotwiring/lockpicking/fishing).	در حالت NativeAim=1 نگه دارید تا ماوس کنترل ۳۶۰ درجهٔ استیک راست را در ریزبازی‌ها به عهده بگیرد.
+holda	نگه‌داشتن A
+Imposter quality	کیفیت بدل‌های تخت
+Inactive: Mouse & Keyboard disabled (LARP_MNK=0, Enabled=0, or invalid bindings.ini).	ماوس و صفحه‌کلید غیرفعال است (LARP_MNK=0، Enabled=0 یا bindings.ini نامعتبر).
+Intel XeSS frame generation is on (chosen at startup){0}, waiting for the upscaler's frames; these entries count in a run without it.	تولید فریم Intel XeSS در آغاز فعال شده و منتظر فریم‌های ارتقایافته است{0}. این تنظیمات در اجراهای بدون XeSS اعمال می‌شوند.
+Intel XeSS {0} {1}x generates (chosen at startup){2}; these entries count in a run without it.	Intel XeSS {0} تولید فریم {1} برابری دارد و در آغاز انتخاب شده است{2}. این تنظیمات در اجراهای بدون XeSS اعمال می‌شوند.
+Invert vertical 1:1 mouse aiming.	جهت عمودی هدف‌گیری مستقیم ماوس را معکوس می‌کند.
+Invert Y	معکوس کردن محور عمودی
+InvertY	معکوس کردن محور عمودی
+Jump / Melee (X)	پرش / ضربهٔ نزدیک (X)
+Keyboard driving	رانندگی با صفحه‌کلید
+Keyboard Right Stick down fallback (hotwiring/lockpicking).	کلید جایگزین حرکت استیک راست به پایین در ریزبازی‌ها.
+Keyboard Right Stick left fallback (hotwiring/lockpicking).	کلید جایگزین حرکت استیک راست به چپ در ریزبازی‌ها.
+Keyboard Right Stick right fallback (hotwiring/lockpicking).	کلید جایگزین حرکت استیک راست به راست در ریزبازی‌ها.
+Keyboard Right Stick up fallback (hotwiring/lockpicking; yields W/S back to Left Stick in vehicles).	کلید جایگزین استیک راست به بالا برای ریزبازی‌ها. در خودرو W/S به استیک چپ بازمی‌گردد.
+KeyboardDriving	رانندگی با صفحه‌کلید
+keys	کلیدهای صفحه‌کلید
+Land-vehicle handbrake when KeyboardDriving=1 (boats keep Space=X to jump).	ترمز دستی خودروی زمینی با KeyboardDriving=1؛ در قایق Space معادل X برای پرش است.
+Left stick left.	استیک چپ به سمت چپ.
+Left stick right.	استیک چپ به سمت راست.
+Left trigger (aim on foot, throttle down in aircraft).	ماشهٔ چپ برای هدف‌گیری پیاده و کاهش توان هواپیما.
+Left/Right choose   A/Enter set   B/Esc cancel	چپ/راست: انتخاب   A/Enter: تأیید   B/Esc: انصراف
+Lens flare resolution shift	کاهش وضوح درخشش لنز
+Lets the title run work on its asynchronous compute queue.	به بازی اجازه می‌دهد از صف محاسبات ناهمگام استفاده کند.
+Lets the title use its transfer queues.	به بازی امکان استفاده از صف‌های انتقال را می‌دهد.
+Light through thin surfaces	نور عبوری از سطوح نازک
+Lighting quality	کیفیت نورپردازی
+linear HDR	HDR خطی
+listening	در انتظار کلید
+Live Mouse & Keyboard (set in-game Controls preset to Classic).	تنظیم زندهٔ ماوس و صفحه‌کلید (طرح کنترل بازی: Classic).
+Local shadow quality	کیفیت سایه‌های محلی
+Long shadows	سایه‌های بلند
+Long shadows.	رسم سایه‌های بلند.
+longest	طولانی‌ترین فریم
+Longest blur, the limit of the motion blur's length (the title's default is 16).	حداکثر طول تاری حرکت. پیش‌فرض بازی ۱۶ است.
+Look Behind (RS)	نگاه به عقب (RS)
+low	کم
+Map multisampling	چندنمونه‌گیری نقشه
+medium	متوسط
+Memory budget of hair on the card.	سهم حافظهٔ کارت برای رندر مو.
+Mirror quality	کیفیت آینه‌ها
+Motion blur	تاری حرکت
+Motion blur limit	حد تاری حرکت
+Motion blur scale	شدت تاری حرکت
+Mouse & Keyboard inactive (check Enabled=1 or bindings.ini syntax).	ماوس و صفحه‌کلید غیرفعال است. Enabled=1 و ساختار bindings.ini را بررسی کنید.
+Mouse -> Right Stick	ماوس به جای استیک راست
+Mouse-to-right-stick speed (used on weapon wheel and Alt RightStickMouse).	سرعت تبدیل حرکت ماوس به استیک راست برای چرخ سلاح و حالت RightStickMouse با Alt.
+Move / Gas (LS Up)	جلو / گاز (LS بالا)
+Move backward on foot, brake/reverse in vehicles when KeyboardDriving=1.	حرکت پیاده به عقب و ترمز یا دنده‌عقب در خودرو وقتی KeyboardDriving=1 باشد.
+Move forward on foot, accelerate in vehicles when KeyboardDriving=1.	حرکت پیاده به جلو و گاز در خودرو وقتی KeyboardDriving=1 باشد.
+Multisampling of the map.	هموارسازی نقشه با چند نمونه در هر پیکسل.
+named by no pool	بدون مخزن مشخص
+native	وضوح اصلی
+Native PC actions	فرمان‌های مستقیم رایانه
+Native PC camera shoulder swap while aiming on foot without jumping (requires NativeActions=1).	جابه‌جایی شانهٔ دوربین هنگام هدف‌گیری پیاده، بدون پرش. به NativeActions=1 نیاز دارد.
+Native PC car/boat drive-by aim without braking or opening Weapon Wheel (requires NativeActions=1).	هدف‌گیری از خودرو یا قایق بدون ترمز یا باز کردن چرخ سلاح. به NativeActions=1 نیاز دارد.
+Native PC headlights toggle in cars without ducking (requires NativeActions=1).	تغییر چراغ‌های خودرو بدون خم‌شدن. به NativeActions=1 نیاز دارد.
+Native PC quick-throw while aiming and detonate explosives (requires NativeActions=1).	پرتاب سریع هنگام نشانه‌گیری و انفجار مواد در بازی. به NativeActions=1 نیاز دارد.
+Native PC underwater dive key while swimming (requires NativeActions=1).	کلید شیرجه به زیر آب هنگام شنا. به NativeActions=1 نیاز دارد.
+NativeActions	فرمان‌های مستقیم رایانه
+Needs the layer's upscaler (DLSS or FSR) on.	برای کار کردن به فعال بودن ارتقای وضوح DLSS یا FSR نیاز دارد.
+next start	اجرای بعدی
+no hook of the condition of the settings manager's update	اتصال لازم به به‌روزرسانی مدیر تنظیمات موجود نیست
+No hooks for this build: the title's settings are not changed.	اتصال به این نسخه پشتیبانی نمی‌شود. تنظیمات بازی تغییر نمی‌کنند.
+none	هیچ‌کدام
+none of DLSS, FSR and XeSS is there, or no hook of the title's frame reset	DLSS، FSR یا XeSS فعال نیست یا اتصال به بازنشانی فریم بازی در دسترس نیست
+not in effect: the title's band choice is not the layer's on this build	اعمال نشده است. در این نسخه بازی سطح بافت را مستقل انتخاب می‌کند.
+not readied	آماده نشده است
+Not there: {0}.	در دسترس نیست: {0}.
+now	همین الان
+now, resets	فوری، با بازنشانی
+now: borderless fullscreen	اکنون: تمام‌صفحهٔ بدون حاشیه
+now: windowed	اکنون: پنجره‌ای
+Object detail distance	فاصلهٔ جزئیات اشیا
+off	خاموش
+Off (DLSS filter: {0}).	خاموش (فیلتر DLSS: {0}).
+Off (DLSS Super Resolution active).	خاموش (DLSS Super Resolution فعال است).
+on	روشن
+On (waiting for G-buffer pass).	روشن (در انتظار مرحلهٔ G-buffer).
+On-screen icon style: auto (PC key caps with bindings.ini), keys, xbox, or playstation.	سبک آیکون روی صفحه: خودکار (کلیدهای bindings.ini)، صفحه‌کلید، Xbox یا PlayStation.
+Open pause menu.	باز کردن منوی توقف.
+Optional Auto-Sprint mode: tap (auto-tap A), holda (hold A), click/hold (LS for Standard FPS).	دویدن خودکار: tap فشار کوتاه A، holda نگه‌داشتن A، click/hold استفاده از LS در Standard FPS.
+Optional dedicated sprint key while moving (uses SprintMode: tap/holda/click/hold). Default none since A = Shift, Enter.	کلید اختیاری دویدن هنگام حرکت که از SprintMode پیروی می‌کند. پیش‌فرض ندارد چون Shift و Enter معادل A هستند.
+Output size the title renders at: its window, its back buffers and the targets sized from the output (the render size is a part of it).	اندازهٔ خروجی تصویر بازی، پنجره و بافرهای آن. وضوح رندر داخلی کسری از این اندازه است.
+Parallax occlusion quality	کیفیت انسداد اختلاف منظر
+Particle quality	کیفیت ذرات
+Particle shadows	سایه‌های ذرات
+Pause / Menu (Start)	توقف / منو (Start)
+Paused while XeSS frame generation uses Intel XeLL.	وقتی تولید فریم XeSS از Intel XeLL استفاده می‌کند، متوقف می‌شود.
+People props texture limit	سقف بافت وسایل شخصیت‌ها
+People texture limit	سقف کیفیت بافت شخصیت‌ها
+performance	عملکرد
+Picture	تصویر
+Pictures generated between the title's frames: one, two or three to each (2x to 4x; FSR is 2x; XeSS is 2x on NVIDIA/AMD and up to 4x on Intel Arc). Needs DLSS, FSR or XeSS upscaling.	تولید یک تا سه فریم میانی (۲ تا ۴ برابر). FSR دو برابر است و XeSS روی NVIDIA/AMD دو برابر و روی Intel Arc تا چهار برابر. به ارتقای وضوح نیاز دارد.
+pipelines	پایپ‌لاین‌ها
+playstation	PlayStation
+Press any keyboard key or Mouse1..Mouse5 to bind. Esc cancels; Delete clears.	یک کلید یا دکمهٔ ماوس را فشار دهید. Esc انصراف و Delete پاک می‌کند.
+press Enter	Enter را بزنید
+Press key or Mouse1-5   Esc cancel   Delete clear	کلید یا دکمهٔ ماوس را بزنید   Esc: انصراف   Delete: پاک کردن
+Prompts -> {0} (next start, {1})	راهنمای دکمه‌ها روی {0} تنظیم شد (اجرای بعدی، {1})
+quality	کیفیت
+Quality of decals.	کیفیت نقش‌های قرارگرفته روی سطوح.
+Quality of deep surfaces (snow, mud, sand that deforms).	کیفیت سطوحی که تغییر شکل می‌دهند، مانند برف، گل و شن.
+Quality of fur.	کیفیت رندر خز.
+Quality of grass shadows.	کیفیت سایهٔ چمن.
+Quality of imposters (flat stand-ins for distant objects).	کیفیت تصاویر تختی که جای اشیای دور را می‌گیرند.
+Quality of light through thin surfaces (leaves, cloth).	کیفیت عبور نور از سطوح نازک مانند برگ و پارچه.
+Quality of mirror reflections.	کیفیت بازتاب‌ها در آینه.
+Quality of parallax occlusion mapping.	کیفیت نگاشت انسداد اختلاف منظر.
+Quality of particles.	کیفیت جلوه‌های ذره‌ای.
+Quality of reflections.	کیفیت بازتاب سطوح.
+Quality of shadows of see-through surfaces.	کیفیت سایهٔ سطوحی که نور از آن‌ها عبور می‌کند.
+Quality of subsurface scattering (skin and the like).	کیفیت عبور و پراکندگی نور زیر سطح موادی مانند پوست.
+Quality of texture streaming.	کیفیت بارگیری تدریجی بافت‌ها.
+Quality of the global illumination.	کیفیت نورپردازی غیرمستقیم محیط.
+Quality of the hair simulation.	کیفیت شبیه‌سازی حرکت مو.
+Quality of the lighting of volumetric effects.	کیفیت نورپردازی جلوه‌های حجمی.
+Quality of the lighting of water.	کیفیت نورپردازی سطح آب.
+Quality of the lighting.	کیفیت نورپردازی صحنه.
+Quality of the ray-tracing structures.	کیفیت ساختارهای دادهٔ رهگیری پرتو.
+Quality of the shadows of local lights.	کیفیت سایه‌های منابع نور محلی.
+Quality of the sun's screen-space shadows.	کیفیت سایهٔ نور خورشید در فضای صفحه.
+Quality of the sun's shadows.	کیفیت سایه‌های نور خورشید.
+Quality of the time-of-day effects.	کیفیت جلوه‌های وابسته به ساعت بازی.
+Quality of the water simulation.	کیفیت شبیه‌سازی آب.
+Quality of the water surface wave simulation.	کیفیت شبیه‌سازی موج‌های سطح آب.
+Quality of the world height-map shadows.	کیفیت سایه‌های مبتنی بر نقشهٔ ارتفاع محیط.
+Quality of trees.	کیفیت نمایش درختان.
+Quality of volumetric effects (fog, light shafts).	کیفیت جلوه‌های حجمی مانند مه و ستون‌های نور.
+Quality of water.	کیفیت نمایش آب.
+Quick Throw / Detonate	پرتاب سریع / انفجار
+Ray marching of volumetric effects at an unclamped resolution.	نمونه‌برداری گام‌به‌گام پرتو در جلوه‌های حجمی، بدون محدودیت وضوح.
+Ray Reconstruction	بازسازی پرتو
+ray reconstruction	بازسازی پرتو
+ray tracing	رهگیری پرتو
+Ray-traced distant lights	رهگیری پرتو برای نور دور
+Ray-traced local shadows	سایهٔ رهگیری‌شدهٔ محلی
+Ray-traced moving shadows	سایهٔ رهگیری‌شدهٔ متحرک
+Ray-traced shadows of distant lights.	سایه‌های نورهای دور با رهگیری پرتو.
+Ray-traced shadows of local lights.	سایه‌های نور محلی با رهگیری پرتو.
+Ray-traced shadows of moving objects.	سایه‌های اشیای متحرک با رهگیری پرتو.
+Ray-traced shadows of the sun.	سایه‌های نور خورشید با رهگیری پرتو.
+Ray-traced sun shadows	سایهٔ رهگیری‌شدهٔ خورشید
+Ray-tracing structure quality	کیفیت ساختار رهگیری پرتو
+rcas	RCAS
+Read by the title; their effect on this host is not known.	بازی این تنظیمات را می‌خواند؛ تأثیرشان بر این سیستم مشخص نیست.
+Read in the title's code.	خوانده‌شده در کد بازی.
+read-backs	بازخوانی
+rebind	تغییر کلید
+Rebind cancelled.	تغییر کلید لغو شد.
+Reflection quality	کیفیت بازتاب
+Reload / Cancel (B)	بارگذاری مجدد / انصراف (B)
+Render scale (title's)	مقیاس رندر بازی
+Render size while DLSS or FSR upscales, each side as a part of the output's: native 1.0 (DLAA under DLSS, Native AA under FSR; Series X only, needs the most VRAM), ultra quality 0.77, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels.	نسبت اندازهٔ رندر DLSS یا FSR به خروجی (گردشده به مضرب ۱۶): اصلی ۱ (DLAA یا Native AA، فقط Series X، بیشترین VRAM)، بیشترین کیفیت ۰٫۷۷، کیفیت ۰٫۶۶۷، متعادل ۰٫۵۸، عملکرد ۰٫۵ و بیشترین عملکرد ۰٫۳۳۳.
+Requested, but Windows HDR is off on this display (running SDR).	HDR ویندوز برای این نمایشگر خاموش است. خروجی SDR فعال است.
+Reset controls to defaults	بازنشانی کنترل‌ها
+Reset controls to defaults ({0}).	کنترل‌های پیش‌فرض بازیابی شدند ({0}).
+Resolution	وضوح تصویر
+Resolution of decoration textures, as a power-of-two shift down.	کاهش وضوح بافت‌های تزئینی با تقسیم بر توان‌های ۲.
+Resolution of lens flares, as a power-of-two division of the screen.	وضوح درخشش لنز با تقسیم اندازهٔ صفحه بر توان‌های ۲.
+Restore all default Mouse & Keyboard settings and bindings in bindings.ini.	همهٔ تنظیمات و کلیدهای پیش‌فرض ماوس و صفحه‌کلید را در bindings.ini بازمی‌گرداند.
+Right Stick Down (Minigame)	استیک راست پایین (ریزبازی)
+Right Stick Left (Minigame)	استیک راست چپ (ریزبازی)
+Right Stick Right (Minigame)	استیک راست راست (ریزبازی)
+Right Stick Up (Minigame)	استیک راست بالا (ریزبازی)
+Right trigger (shoot on foot, throttle up in aircraft).	ماشهٔ راست برای شلیک پیاده و افزایش توان هواپیما.
+Samples of the screen-space reflection and occlusion.	تعداد نمونه‌های بازتاب و انسداد در فضای صفحه.
+Scales ambient pedestrian and scenario spawn density live (0% to 150%) to cut CPU AI and draw load (1.0.2.1).	تراکم عابران و رویدادها را فوری از ۰ تا ۱۵۰٪ تغییر می‌دهد تا بار هوش مصنوعی و رسم روی CPU کم شود (1.0.2.1).
+Scales object and grass detail distances and raises small-object culling below 100% to cut CPU draw calls live.	فاصلهٔ جزئیات اشیا و چمن را تغییر می‌دهد. مقادیر زیر ۱۰۰٪ اشیای کوچک بیشتری را حذف و فراخوانی‌های رسم CPU را کم می‌کنند.
+Scales road and parked vehicle spawn density live (0% to 150%) to cut CPU simulation and draw load (1.0.2.1).	تراکم خودروهای در حرکت و پارک‌شده را فوری از ۰ تا ۱۵۰٪ تغییر می‌دهد تا بار شبیه‌سازی و رسم کم شود (1.0.2.1).
+Screen-space reflections on water.	بازتاب‌های روی آب با استفاده از اطلاعات فضای صفحه.
+Screen-space samples	نمونه‌های فضای صفحه
+Scroll wheel cycles weapons on foot and items inside Weapon Wheel (Map zoom and Menus unaffected).	چرخ ماوس سلاح و اقلام چرخ سلاح را عوض می‌کند. بزرگ‌نمایی نقشه و منوها تغییر نمی‌کنند.
+See-through shadow quality	کیفیت سایهٔ سطوح شفاف
+Sensitivity	حساسیت استیک
+Settings	تنظیمات
+Shadows of particles.	رسم سایه برای ذرات.
+shared	اشتراکی
+sharpening	تیزسازی تصویر
+Sharpening filter used with DLSS: AMD RCAS (anti-ringing + denoise, default) or AMD CAS (contrast-adaptive micro-contrast). Switches live.	فیلتر تیزسازی DLSS: AMD RCAS (کاهش هاله و نویز، پیش‌فرض) یا AMD CAS (کنتراست تطبیقی). تغییر فوری است.
+Sharpening strength (adv.)	شدت تیزسازی (پیشرفته)
+Sharpening strength for the upscaled picture (off to 1.0): runs AMD RCAS or CAS under DLSS, FSR's own RCAS under FSR, none with the title's own upscaler.	شدت تیزسازی تصویر ارتقایافته (خاموش تا ۱). DLSS از AMD RCAS یا CAS و FSR از RCAS خودش استفاده می‌کند. روش اصلی بازی تیزسازی ندارد.
+Shoot / Right Trigger	شلیک / ماشهٔ راست
+Size under which small objects are not drawn.	اشیای کوچک‌تر از این اندازه رسم نمی‌شوند.
+Small object cull size	آستانهٔ حذف اشیای کوچک
+Soft shadows	سایه‌های نرم
+Soft shadows.	رسم سایه با لبه‌های نرم.
+Sprint / Confirm (A)	دویدن / تأیید (A)
+Sprint mode	حالت دویدن
+SprintMode	حالت دویدن
+Stick sensitivity	حساسیت استیک
+Strafe / Steer Left	حرکت / فرمان به چپ
+Strafe / Steer Right	حرکت / فرمان به راست
+streamed textures	بافت‌های جریانی
+Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the panel, F9).	کیفیت بافت‌های جریانی را در تمام فاصله‌ها یک یا دو سطح کم می‌کند. هر سطح حدود سه‌چهارم حافظهٔ بافت‌های نزدیک را آزاد می‌کند. مصرف VRAM را با F9 ببینید.
+Strength of the motion blur, a factor on its length (the title's default is 1).	شدت تاری حرکت به صورت ضریبی از طول آن. پیش‌فرض بازی ۱ است.
+Subsurface scattering	پراکندگی زیرسطحی
+Sun screen-space shadows	سایهٔ خورشید در فضای صفحه
+Sun shadow quality	کیفیت سایه‌های خورشید
+Surgical GTA VI native controls: wheel weapon switch, H headlights, G quick-throw, X shoulder, Ctrl dive, RMB car aim.	کنترل‌های مستقیم بازی: تعویض سلاح با چرخ، چراغ H، پرتاب G، تعویض شانه X، شیرجه Ctrl و هدف‌گیری در خودرو با کلیک راست.
+Swim Dive (Native)	شیرجه هنگام شنا (مستقیم)
+Switch Shoulder (Aiming)	تعویض شانه هنگام هدف‌گیری
+Switches to the character's view on foot and while driving. F7 also toggles it. Game build 1.0.2.1 only.	نمای اول‌شخص هنگام پیاده‌روی و رانندگی. تغییر با F7. فقط نسخهٔ 1.0.2.1 بازی.
+Sync interval	فاصلهٔ همگام‌سازی
+Taken at the next start.	در اجرای بعدی اعمال می‌شود.
+Takes effect at once.	بلافاصله اعمال می‌شود.
+Takes effect at once: the title makes its renderer's resources again.	بلافاصله اعمال می‌شود و بازی منابع رندر را دوباره می‌سازد.
+Takes effect at the next start ({0}).	در اجرای بعدی اعمال می‌شود ({0}).
+tap	فشار کوتاه
+Temporal anti-aliasing	هموارسازی زمانی لبه‌ها
+Tessellation	ریزتقسیم سطح
+Tessellation level.	سطح تقسیم‌بندی هندسهٔ سطوح.
+Tessellation of trees.	تقسیم‌بندی هندسهٔ درختان.
+Tessellation of water.	تقسیم‌بندی هندسهٔ سطح آب.
+Texture detail	جزئیات بافت
+Texture detail distance scale, all textures.	مقیاس فاصلهٔ جزئیات برای همهٔ بافت‌ها.
+Texture detail distance scale, buildings.	مقیاس فاصلهٔ جزئیات بافت ساختمان‌ها.
+Texture detail distance scale, distant models.	مقیاس فاصلهٔ جزئیات بافت مدل‌های دور.
+Texture detail distance scale, far models, level 1.	مقیاس فاصلهٔ جزئیات بافت مدل‌های دور، سطح ۱.
+Texture detail distance scale, far models, level 2.	مقیاس فاصلهٔ جزئیات بافت مدل‌های دور، سطح ۲.
+Texture detail distance scale, far models, level 3.	مقیاس فاصلهٔ جزئیات بافت مدل‌های دور، سطح ۳.
+Texture detail distance scale, far models, level 4.	مقیاس فاصلهٔ جزئیات بافت مدل‌های دور، سطح ۴.
+Texture detail distance scale, high-detail materials.	مقیاس فاصلهٔ جزئیات بافت مواد با جزئیات زیاد.
+Texture detail distance scale, high-detail models without a parent.	مقیاس فاصلهٔ جزئیات بافت مدل‌های پرجزئیات بدون مدل والد.
+Texture detail distance scale, high-detail models.	مقیاس فاصلهٔ جزئیات بافت مدل‌های پرجزئیات.
+Texture detail distance scale, low-detail materials.	مقیاس فاصلهٔ جزئیات بافت مواد با جزئیات کم.
+Texture detail distance scale, medium-detail materials.	مقیاس فاصلهٔ جزئیات بافت مواد با جزئیات متوسط.
+Texture detail distance scale, objects.	مقیاس فاصلهٔ جزئیات بافت اشیا.
+Texture detail upgrades the streamer makes a frame at most.	حداکثر دفعات افزایش جزئیات بافت در هر فریم.
+Texture distance, all	فاصلهٔ بافت، همه
+Texture distance, buildings	فاصلهٔ بافت، ساختمان‌ها
+Texture distance, distant	فاصلهٔ بافت، مدل‌های دور
+Texture distance, far 1	فاصلهٔ بافت، دور ۱
+Texture distance, far 2	فاصلهٔ بافت، دور ۲
+Texture distance, far 3	فاصلهٔ بافت، دور ۳
+Texture distance, far 4	فاصلهٔ بافت، دور ۴
+Texture distance, HD models	فاصلهٔ بافت، مدل‌های HD
+Texture distance, high mat.	فاصلهٔ بافت، مواد پرجزئیات
+Texture distance, lone HD	فاصلهٔ بافت، HD مستقل
+Texture distance, low mat.	فاصلهٔ بافت، مواد کم‌جزئیات
+Texture distance, medium mat.	فاصلهٔ بافت، مواد متوسط
+Texture distance, objects	فاصلهٔ بافت، اشیا
+Texture level bias	سوگیری سطح بافت
+Texture level bias added by hand (below 0 sharper, above 0 blurrier).	تغییر دستی سطح بافت. مقدار منفی تیزتر و مقدار مثبت تارتر است.
+texture objects	اشیای بافت
+Texture quality	کیفیت بافت
+Texture quality; no reader of it was found.	کیفیت بافت‌ها. استفادهٔ آن در کد شناسایی نشده است.
+Texture streaming quality	کیفیت بارگیری بافت‌ها
+Texture upgrades a frame	ارتقای بافت در هر فریم
+The driver refused the mode.	درایور این حالت را نپذیرفت.
+The driver starts each frame's game tick as late as the card can take the frame, so what the pad does shows sooner. Boost also holds the card at its highest clock. NVIDIA cards.	Reflex پردازش هر فریم را تا آماده‌شدن کارت عقب می‌اندازد تا ورودی دسته دیرتر نمونه‌برداری شود و زودتر دیده شود. Boost فرکانس کارت NVIDIA را بالا نگه می‌دارد.
+The picture's gamma, 2.4 at the title's default of 15 (gamma x 0.0533 + 1.6).	گامای تصویر. مقدار پیش‌فرض ۱۵ معادل گامای ۲٫۴ است (مقدار × ۰٫۰۵۳۳ + ۱٫۶).
+the smaller ones	مخزن‌های کوچک‌تر
+the title makes its window and back buffers at this size once, at start	بازی پنجره و بافرهای پشتی را فقط در شروع با این اندازه می‌سازد
+the title queries HDR capability once at startup	بازی پشتیبانی HDR را فقط در شروع بررسی می‌کند
+the title's code is patched for it once, before it runs	کد بازی فقط یک بار پیش از اجرا برای این تنظیم آماده می‌شود
+The title's graphics preset number; no reader of it was found.	شمارهٔ پیش‌تنظیم گرافیکی بازی. استفادهٔ آن در کد شناسایی نشده است.
+The title's motion blur.	تاری حرکت بازی.
+The title's own render size as a part of the output size; while DLSS or FSR upscales its size is used instead.	اندازهٔ رندر داخلی بازی نسبت به خروجی. هنگام ارتقای وضوح با DLSS یا FSR اندازهٔ آن‌ها استفاده می‌شود.
+The title's own upscaler is not sharpened.	روش داخلی ارتقای وضوح بازی تیزسازی ندارد.
+the title's shaders are translated with it once, at start	سایه‌زن‌های بازی فقط یک بار در شروع با این تنظیم ترجمه می‌شوند
+The title's temporal anti-aliasing: 0 turns it off, above 0 on (1 is the title's default).	هموارسازی زمانی بازی. صفر خاموش و مقادیر بالاتر روشن‌اند. پیش‌فرض ۱ است.
+This run: {0}.	اجرای فعلی: {0}.
+Time-of-day quality	کیفیت جلوه‌های چرخهٔ روز
+Tinted see-through shadows	سایهٔ رنگی سطوح شفاف
+Tinted shadows of see-through surfaces.	سایه‌های رنگی سطوحی که نور از آن‌ها عبور می‌کند.
+title	مقدار بازی
+title ({0})	مقدار بازی ({0})
+title memory copies	کپی‌های حافظهٔ بازی
+Traffic density	تراکم ترافیک
+Traffic density hooks are unavailable for this build.	تغییر تراکم ترافیک در این نسخه پشتیبانی نمی‌شود.
+Transfer queues	صف‌های انتقال
+Tree quality	کیفیت درختان
+Tree tessellation	ریزتقسیم سطح درختان
+ultra	بسیار زیاد
+ultra performance	بیشترین عملکرد
+ultra quality	بیشترین کیفیت
+Unavailable (NGX SuperSamplingDenoising missing; check bin/dlss/nvngx_dlssd.dll).	در دسترس نیست. NGX SuperSamplingDenoising پیدا نشد. bin/dlss/nvngx_dlssd.dll را بررسی کنید.
+Untested	آزمایش‌نشده
+Up/Down move   Left/Right page   A/Enter change   B/Esc close   F10 hide	بالا/پایین: حرکت   چپ/راست: صفحه   A/Enter: تغییر   B/Esc: بستن   F10: پنهان‌کردن
+Up/Down move  Left/Right tab  Enter edit/rebind  Esc close  F10 hide	بالا/پایین: حرکت   چپ/راست: برگه   Enter: تغییر   Esc: بستن   F10: پنهان‌کردن
+upload, staging	بارگذاری و staging
+Upscaler	ارتقای وضوح
+Upscaler mode	حالت ارتقای وضوح
+Upscaler sharpening	تیزسازی تصویر ارتقایافته
+Use DLSS to denoise ray-traced reflections and shadows. Requires nvngx_dlssd.dll. The title's spatial filters are configured at startup.	نویززدایی بازتاب و سایه‌های رهگیری پرتو با DLSS. به nvngx_dlssd.dll نیاز دارد. فیلترهای فضایی بازی در آغاز تنظیم می‌شوند.
+Variable-rate shading	سایه‌زنی با نرخ متغیر
+Variable-rate shading.	تغییر نرخ سایه‌زنی در بخش‌های مختلف تصویر.
+Vehicle auto-center	بازگشت خودکار دوربین خودرو
+Vehicle detail bias	سوگیری جزئیات خودرو
+Vehicle Drive-By Aim	هدف‌گیری در خودرو یا قایق
+Vehicle follow camera: auto (1.5s mouse hold), off (never), or on (stock). F8 cycles live.	دوربین خودرو: خودکار (۱٫۵ ثانیه پس از حرکت ماوس)، خاموش یا روشن (رفتار اصلی بازی). تغییر با F8.
+Vehicle Headlights (Native)	چراغ خودرو (مستقیم)
+Vehicle texture limit	سقف کیفیت بافت خودرو
+VehicleAutoCenter	بازگشت خودکار دوربین خودرو
+Vehicles in high detail at once.	تعداد خودروهایی که هم‌زمان با جزئیات زیاد رسم می‌شوند.
+Vignette	تیرگی حاشیه
+Volumetric full resolution	وضوح کامل جلوه‌های حجمی
+Volumetric lighting quality	کیفیت نورپردازی حجمی
+Volumetrics quality	کیفیت جلوه‌های حجمی
+W/S gas/brake, Shift/Ctrl lean, Space handbrake (boats keep jump), Q/E aircraft yaw. F5 toggles.	گاز/ترمز W/S، خم‌شدن Shift/Ctrl، ترمز دستی Space و گردش هواپیما Q/E. در قایق Space برای پرش است. تغییر با F5.
+Waits for the title's frame reset.	در انتظار بازنشانی فریم بازی.
+Water lighting quality	کیفیت نورپردازی آب
+Water quality	کیفیت آب
+Water reflection height	ارتفاع بازتاب آب
+Water reflection width	عرض بازتاب آب
+Water screen-space reflection	بازتاب آب در فضای صفحه
+Water simulation quality	کیفیت شبیه‌سازی آب
+Water tessellation	ریزتقسیم سطح آب
+Water wave simulation	شبیه‌سازی موج آب
+Weapon texture limit	سقف کیفیت بافت سلاح
+Weapon Wheel / Loadout (LB)	چرخ سلاح / تجهیزات (LB)
+What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\ beside vodka.exe; takes effect on restart).	مولد فریم: DLSS با Streamline (RTX 40/50 یا MFG-Unlocker)، FSR (۲ برابر) یا XeSS (۲ تا ۴ برابر روی Intel Arc و ۲ برابر روی NVIDIA/AMD). برای XeSS فایل‌های libxess_fg.dll و libxell.dll را در پوشهٔ xess کنار vodka.exe قرار دهید. پس از اجرای دوباره اعمال می‌شود.
+What upscales the picture: NVIDIA DLSS, or AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the title's own, which renders at two thirds of the output size (off).	روش ارتقای وضوح: NVIDIA DLSS یا AMD FSR (نسخهٔ ۴ روی کارت‌های سازگار وگرنه ۳٫۱). حالت خاموش از رندر دوسومِ بازی استفاده می‌کند.
+Wheel weapon switch	تعویض سلاح با چرخ ماوس
+WheelWeaponSwitch	تعویض سلاح با چرخ ماوس
+Width of the water reflection.	عرض تصویر بازتاب روی آب.
+Window mode	حالت پنجره
+windowed	پنجره‌ای
+xbox	Xbox
+Xbox A button: sprint/run, swim faster, confirm in menus (Shift + Enter by default).	دکمهٔ A دستهٔ Xbox برای دویدن، شنای سریع‌تر و تأیید در منوها (پیش‌فرض Shift و Enter).
+Xbox B button (reload, cancel/back).	دکمهٔ B دستهٔ Xbox برای بارگذاری مجدد، انصراف یا بازگشت.
+Xbox Left Bumper.	دکمهٔ شانهٔ چپ دستهٔ Xbox.
+Xbox Left Stick click (crouch on foot, horn in vehicles, gear in aircraft).	فشردن استیک چپ دستهٔ Xbox برای خم‌شدن، بوق یا چرخ‌های فرود.
+Xbox Right Bumper.	دکمهٔ شانهٔ راست دستهٔ Xbox.
+Xbox Right Stick click.	فشردن استیک راست دستهٔ Xbox.
+Xbox X button (jump, climb, boat jump, Auto Drive, Camera 1/2/3 on Hold Down, drive-by weapon switch).	دکمهٔ X دستهٔ Xbox برای پرش، بالا رفتن، پرش قایق، رانندگی خودکار، دوربین ۱/۲/۳ با نگه‌داشتن و تعویض سلاح در خودرو.
+Xbox Y button.	دکمهٔ Y دستهٔ Xbox.
+xess	XeSS
+XeSS answers.	XeSS فعال است.
+XeSS {0} answers.	XeSS {0} فعال است.
+Yaw left in aircraft when KeyboardDriving=1 (Space fires RB when Q is yaw).	گردش هواپیما به چپ با KeyboardDriving=1. اگر Q برای گردش باشد، Space کار RB را انجام می‌دهد.
+Yaw right in aircraft when KeyboardDriving=1 (default E; Delete disables).	گردش هواپیما به راست با KeyboardDriving=1. پیش‌فرض E است و Delete آن را حذف می‌کند.
+{0} (offered)	{0} (در دسترس)
+{0} -> {1} ({2})	{0} روی {1} تنظیم شد ({2})
+{0} failed: {1}.	خطا در {0}: {1}.
+{0} not there: {1}.	{0} در دسترس نیست: {1}.
+{0} now, {1} queued	{0} فعال، {1} در صف
+{0} on DLSS's picture ({1}).	فیلتر {0} روی تصویر DLSS ({1}).
+{0} on DLSS's picture.	فیلتر {0} روی تصویر DLSS.
+{0}%  PC {1}%	{0}٪ · کل سیستم {1}٪
+{0}%  {1} MB/frame	{0}٪ · {1} مگابایت/فریم
+{0}: taken at the title's next present.	{0} از فریم بعدی اعمال می‌شود.

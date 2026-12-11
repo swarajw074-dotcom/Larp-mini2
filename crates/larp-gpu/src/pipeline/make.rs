@@ -1249,7 +1249,7 @@ fn progress_panel(made: u64, of: u64) -> crate::overlay::Panel {
             Row {
                 band: Band::Plain,
                 spans: vec![
-                    Span { column: 0, text: "Compiling pipelines".into(), tone: Tone::Text },
+                    Span { column: 0, text: crate::overlay::translate("Compiling pipelines").into(), tone: Tone::Text },
                     Span { column: COLUMNS - count.len() as u16, text: count, tone: Tone::Value },
                 ],
             },

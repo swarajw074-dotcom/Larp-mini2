@@ -85,7 +85,7 @@ pub fn status() -> String {
     let used = USED.load(Relaxed);
     let fell = FELL_BACK.load(Relaxed);
     if used > 0 {
-        format!("Active ({used} upscalings, {fell} SR fallbacks).")
+        crate::overlay::message("Active ({0} upscalings, {1} SR fallbacks).", &[&used, &fell])
     } else {
         "On (waiting for G-buffer pass).".to_owned()
     }

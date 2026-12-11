@@ -209,23 +209,30 @@ pub fn live() -> bool {
 /// for: which answers (and FSR's version), why one asked is not there, or
 /// when what is asked is taken; empty with nothing to say.
 pub fn status() -> String {
+    use crate::overlay::{message, translate};
     if let Some(why) = NOT_USED.get() {
-        return format!("Not there: {why}.");
+        return message("Not there: {0}.", &[&translate(why)]);
     }
     let mut said = Vec::new();
     let asked = ASKED_UPSCALER.load(Relaxed);
     if matches!(asked, DLSS | FSR | XESS) && !ready(asked) {
         let why = MISSING[asked as usize - 1].get().map_or("not readied", String::as_str);
-        said.push(format!("{} not there: {why}.", name(asked)));
+        said.push(message("{0} not there: {1}.", &[&name(asked), &translate(why)]));
     }
     match TAKEN.load(Relaxed) {
         taken if taken != NOT_TAKEN && taken != asked_for() => {
-            said.push(if live() { "Waits for the title's frame reset." } else { "Taken at the next start." }.to_owned());
+            said.push(translate(if live() { "Waits for the title's frame reset." } else { "Taken at the next start." }).to_owned());
         }
         taken => match upscaler_of(if taken == NOT_TAKEN { asked_for() } else { taken }) {
-            DLSS => said.push("DLSS answers.".to_owned()),
-            FSR => said.push(crate::fsr::version().map_or("FSR answers.".to_owned(), |v| format!("FSR {v} answers."))),
-            XESS => said.push(crate::xess::version().map_or("XeSS answers.".to_owned(), |v| format!("XeSS {v} answers."))),
+            DLSS => said.push(translate("DLSS answers.").to_owned()),
+            FSR => said.push(crate::fsr::version().map_or_else(
+                || translate("FSR answers.").to_owned(),
+                |v| message("FSR {0} answers.", &[&v]),
+            )),
+            XESS => said.push(crate::xess::version().map_or_else(
+                || translate("XeSS answers.").to_owned(),
+                |v| message("XeSS {0} answers.", &[&v]),
+            )),
             _ => {}
         },
     }

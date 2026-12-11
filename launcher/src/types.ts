@@ -1,6 +1,7 @@
 export type Values = Record<string, string>
 export type Language =
   | 'en'
+  | 'fa'
   | 'zh-CN'
   | 'zh-TW'
   | 'es'

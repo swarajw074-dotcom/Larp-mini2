@@ -243,6 +243,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_STREAMLINE_DIR",
     "LARP_MNK_BINDINGS",
     "LARP_OVERLAY_THEME",
+    "LARP_OVERLAY_LANGUAGE",
     "LARP_XESS_FG",
     "LARP_MFG_UNLOCKER",
     "LARP_DLSS_PRESET",
@@ -386,6 +387,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
         child.env("LARP_MNK_BINDINGS", bindings);
     }
     child.env("LARP_OVERLAY_THEME", overlay_theme_env(&config.theme));
+    child.env("LARP_OVERLAY_LANGUAGE", &config.language);
 
     let launch = &config.launch;
     let saved_settings = crate::settings::load(&paths.data_dir).unwrap_or_default();
@@ -1100,7 +1102,6 @@ mod tests {
             },
             ..Default::default()
         };
-
         let child = prepare_command(&config, &root, Kind::Play).unwrap();
         assert!(child.get_envs().all(|(key, value)| {
             !key.to_string_lossy().starts_with("LARP_DLSS_INT8") || value.is_none()
@@ -1236,7 +1237,11 @@ mod tests {
         launch.mip_bias = Some(-0.5);
         launch.kept_mips_mb = Some(1024);
         launch.dstorage_cache_gb = Some(4);
+        config.language = "fa".into();
         let child = prepare_command(&config, &root, Kind::Play).unwrap();
+        assert!(child.get_envs().any(|(key, value)| {
+            key == "LARP_OVERLAY_LANGUAGE" && value.is_some_and(|value| value == "fa")
+        }));
         let set: Vec<String> = child
             .get_envs()
             .filter(|(_, value)| value.is_some())

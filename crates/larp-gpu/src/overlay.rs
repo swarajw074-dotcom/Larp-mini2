@@ -16,10 +16,29 @@
 //! uploaded by its own worker, so a present only records the copy.
 
 mod font;
+mod localization;
+mod persian;
 pub mod perf;
 
 use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+/// Whether the launcher selected Persian for the overlay. Standalone runs
+/// stay English unless the same environment variable is explicitly set.
+pub fn persian_enabled() -> bool {
+    static PERSIAN: OnceLock<bool> = OnceLock::new();
+    *PERSIAN.get_or_init(|| std::env::var("LARP_OVERLAY_LANGUAGE").is_ok_and(|v| v.eq_ignore_ascii_case("fa")))
+}
+
+/// Localize a user-facing overlay string, leaving unknown strings intact.
+pub fn translate(text: &str) -> &str {
+    if persian_enabled() { localization::persian(text) } else { text }
+}
+
+/// Localize a message template and fill its numbered placeholders.
+pub fn message(source: &str, values: &[&dyn std::fmt::Display]) -> String {
+    localization::interpolate(translate(source), values)
+}
 
 /// The colour of a span of text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -495,6 +514,7 @@ pub(crate) struct Picture {
 /// every pixel is covered wholly or not at all.
 fn raster(panel: &Panel, look: Look) -> Picture {
     let p = palette();
+    let rtl = persian_enabled();
     let (w, h) = size(panel, &look);
     let px = |v: u32| look.px(v);
     let (width, height) = (px(w).max(1), px(h).max(1));
@@ -518,7 +538,7 @@ fn raster(panel: &Panel, look: Look) -> Picture {
     let mut y = top(panel, &look);
     // Text, drawn once the bands are down: column, top before scaling, the
     // glyphs' size (1, or 2 for a head row's first span), text, colour.
-    let mut texts: Vec<(u32, u32, u32, &str, [u8; 3])> = Vec::new();
+    let mut texts: Vec<(u32, u32, u32, u32, &str, [u8; 3])> = Vec::new();
     for row in &panel.rows {
         let rh = row_height(&row.band, &look);
         let (y0, y1) = (px(y), px(y + rh));
@@ -531,7 +551,11 @@ fn raster(panel: &Panel, look: Look) -> Picture {
                 let left = px(look.margin / 2);
                 let right = width.saturating_sub(left);
                 fill(left, y0, right, y1, p.selected_band());
-                fill(left, y0, left + px(3).max(1), y1, p.accent);
+                if rtl {
+                    fill(right.saturating_sub(px(3).max(1)), y0, right, y1, p.accent);
+                } else {
+                    fill(left, y0, left + px(3).max(1), y1, p.accent);
+                }
             }
             Band::Rule => {
                 let line = px(y + rh / 2);
@@ -558,11 +582,15 @@ fn raster(panel: &Panel, look: Look) -> Picture {
                 let (top, bottom) = (px(y + 1), px(y + 1 + u32::from(*thick)));
                 let bottom = bottom.max(top + 1);
                 fill(left, top, right, bottom, p.surface);
-                let along = |at: u64| left + (at * u64::from(right - left) / u64::from(u16::MAX)) as u32;
+                let along = |at: u64| {
+                    let delta = (at * u64::from(right - left) / u64::from(u16::MAX)) as u32;
+                    if rtl { right - delta } else { left + delta }
+                };
                 let mut at = 0u64;
                 for &(len, colour) in parts {
                     let next = (at + u64::from(len)).min(u64::from(u16::MAX));
-                    fill(along(at), top, along(next), bottom, colour);
+                    let (a, b) = (along(at), along(next));
+                    fill(a.min(b), top, a.max(b), bottom, colour);
                     at = next;
                 }
                 if let Some(mark) = mark {
@@ -585,7 +613,14 @@ fn raster(panel: &Panel, look: Look) -> Picture {
                 (true, _) => (1, first + 14),
                 (false, _) => (1, first),
             };
-            texts.push((u32::from(span.column), at, big, span.text.as_str(), tone(span.tone)));
+            let end = if rtl {
+                row.spans.iter().map(|s| u32::from(s.column))
+                    .filter(|&c| c > u32::from(span.column))
+                    .min().unwrap_or(u32::from(panel.columns)).min(u32::from(panel.columns))
+            } else {
+                u32::from(panel.columns)
+            };
+            texts.push((u32::from(span.column), end, at, big, span.text.as_str(), tone(span.tone)));
         }
         y += rh;
     }
@@ -593,7 +628,20 @@ fn raster(panel: &Panel, look: Look) -> Picture {
         let stripe = px(2).max(1);
         fill(one, one, width.saturating_sub(one), (one + stripe).min(height), p.accent);
     }
-    for (column, top, big, text, colour) in texts {
+    let mut shaped = if rtl {
+        // The extra pixels in each slot leave room for the font's descenders.
+        persian::TextMask::new(width, px(GLYPH_H * 2).max(1), px(GLYPH_H - 3).max(1))
+    } else {
+        None
+    };
+    for (column, end, top, big, text, colour) in texts {
+        if let Some(mask) = &mut shaped {
+            let columns = u32::from(panel.columns);
+            let left = px(look.margin + columns.saturating_sub(end) * CELL_W + 1);
+            let right = px(look.margin + columns.saturating_sub(column) * CELL_W);
+            mask.draw(&mut pixels, width, left, right, px(top), px(GLYPH_H * big), big == 2, text, colour);
+            continue;
+        }
         for (i, c) in text.chars().enumerate() {
             let column = column + i as u32 * big;
             if column + big > u32::from(panel.columns) {
@@ -886,7 +934,18 @@ mod copy {
         let look_of = |panel: &Panel| match place {
             Place::Middle => {
                 let s = scale(panel, width, height);
-                (s > 0).then(|| Look::menu(s))
+                if s > 0 {
+                    Some(Look::menu(s))
+                } else if super::persian_enabled() && width > 0 && height > 0 {
+                    // The translated help needs more rows. Still show it at
+                    // resolutions smaller than the menu's unscaled grid.
+                    let mut look = Look::menu(1);
+                    let (w, h) = size(panel, &look);
+                    look.scale = (width as f32 / w as f32).min(height as f32 / h as f32);
+                    Some(look)
+                } else {
+                    None
+                }
             }
             Place::Corner | Place::Top => corner_look(panel, width, height),
         };
@@ -914,6 +973,7 @@ mod copy {
         }
         let (x, y) = match place {
             Place::Middle => ((width - f.Width) / 2, (height - f.Height) / 2),
+            Place::Corner if super::persian_enabled() => (width - f.Width - inset, inset),
             Place::Corner => (inset, inset),
             Place::Top => ((width - f.Width) / 2, inset),
         };

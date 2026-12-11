@@ -130,7 +130,7 @@ fn default_language() -> String {
 }
 
 pub const SUPPORTED_LANGUAGES: &[&str] = &[
-    "en", "zh-CN", "zh-TW", "es", "pt-BR", "fr", "de", "ru", "it", "pl", "tr", "ko",
+    "en", "fa", "zh-CN", "zh-TW", "es", "pt-BR", "fr", "de", "ru", "it", "pl", "tr", "ko",
 ];
 
 pub const SUPPORTED_GAME_LANGUAGES: &[&str] = &[
@@ -542,6 +542,7 @@ mod tests {
         let mut config = Config::initial(dir.path());
         config.launch.resolution = "2560x1440".into();
         config.launch.card_budget = Some(6144);
+        config.language = "fa".into();
         config.theme.preset = "paper".into();
         config
             .theme

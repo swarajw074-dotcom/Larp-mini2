@@ -257,7 +257,7 @@ select:disabled {
   background: var(--link-bg);
   color: #fff;
   cursor: pointer;
-  text-align: left;
+  text-align: start;
   transition: background 120ms ease;
 }
 
@@ -422,14 +422,14 @@ select:disabled {
   gap: 10px;
   height: 40px;
   padding: 0 10px 0 4px;
-  margin-left: -4px;
+  margin-inline-start: -4px;
   border: 0;
   border-radius: var(--r);
   background: transparent;
   color: var(--fg-muted);
   font-size: 13.5px;
   font-weight: 600;
-  text-align: left;
+  text-align: start;
 }
 
 .foot-status:hover {
@@ -572,7 +572,7 @@ select:disabled {
 
 .link-btn {
   padding: 4px 8px;
-  margin-right: -8px;
+  margin-inline-end: -8px;
   border-radius: var(--r-in);
   color: var(--fg-muted);
   font-size: 13px;
@@ -608,11 +608,11 @@ select:disabled {
 }
 
 .select-native {
-  padding-right: 34px;
+  padding-inline-end: 34px;
 }
 
 .select-chevron {
-  right: 11px;
+  inset-inline-end: 11px;
   width: 14px;
   height: 14px;
 }
@@ -664,7 +664,7 @@ select:disabled {
 
 .switch-track::after {
   top: 3px;
-  left: 3px;
+  inset-inline-start: 3px;
   width: 18px;
   height: 18px;
   background: var(--fg-muted);
@@ -678,7 +678,7 @@ select:disabled {
 }
 
 .switch input:checked + .switch-track::after {
-  transform: translateX(18px);
+  transform: translateX(calc(18px * var(--inline-sign, 1)));
   background: #ffffff;
 }
 
@@ -919,7 +919,7 @@ select:disabled {
 }
 
 .live-stat-val small {
-  margin-left: 5px;
+  margin-inline-start: 5px;
   font-size: 14px;
   font-weight: 650;
   letter-spacing: 0;
@@ -1067,8 +1067,8 @@ select:disabled {
 }
 
 .underline-tab[aria-selected="true"]::after {
-  left: 14px;
-  right: 14px;
+  inset-inline-start: 14px;
+  inset-inline-end: 14px;
 }
 
 .settings-header-right {
@@ -1149,7 +1149,7 @@ select:disabled {
 }
 
 .search-wrap .input {
-  padding-left: 34px;
+  padding-inline-start: 34px;
 }
 
 .theme-chip {
@@ -1207,7 +1207,7 @@ select:disabled {
 }
 
 .kb-pill-remove {
-  border-left: 1px solid var(--line);
+  border-inline-start: 1px solid var(--line);
 }
 
 .kb-add-btn {
@@ -1315,7 +1315,7 @@ select:disabled {
 
 .palette-drawer {
   background: var(--page);
-  border-left: 1px solid var(--line);
+  border-inline-start: 1px solid var(--line);
 }
 
 .drawer-head,
@@ -1448,8 +1448,8 @@ select:disabled {
 }
 
 .underline-tab[aria-selected="true"]::after {
-  left: 12px;
-  right: 12px;
+  inset-inline-start: 12px;
+  inset-inline-end: 12px;
 }
 
 .runtimes-summary {
@@ -1481,4 +1481,39 @@ select:disabled {
 .runtime-tag.setup-tag-ok {
   color: var(--ok);
   border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+}
+
+/* Use the Windows Arabic-script font and keep file paths and numeric inputs readable. */
+:root[lang="fa"] {
+  --inline-sign: -1;
+  --font-sans: "Segoe UI", Tahoma, sans-serif;
+  --font-display: "Segoe UI", Tahoma, sans-serif;
+  --font-mono: Consolas, "Segoe UI", monospace;
+}
+
+:root[lang="fa"] .path-input-group input,
+:root[lang="fa"] .swatch-hex,
+:root[lang="fa"] .num-wrap,
+:root[lang="fa"] .log-row,
+:root[lang="fa"] .runtime-folder-tag,
+:root[lang="fa"] .live-stat-val,
+:root[lang="fa"] .wordmark,
+:root[lang="fa"] .win-controls,
+:root[lang="fa"] input[type="number"],
+:root[lang="fa"] input[type="url"],
+:root[lang="fa"] code,
+:root[lang="fa"] pre {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+:root[lang="fa"] .path-input-group input:placeholder-shown {
+  direction: rtl;
+}
+
+:root[lang="fa"] .page-title,
+:root[lang="fa"] .nav-label,
+:root[lang="fa"] .adv-section-title,
+:root[lang="fa"] .console-empty {
+  letter-spacing: normal;
 }

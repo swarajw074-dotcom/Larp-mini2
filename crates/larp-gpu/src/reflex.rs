@@ -162,7 +162,9 @@ pub fn status() -> String {
         return "Given to the driver at the title's next frame.".to_owned();
     }
     match API.get() {
-        Some(Err(why)) if wanted != Mode::Off as u8 => format!("Not there: {why}."),
+        Some(Err(why)) if wanted != Mode::Off as u8 => {
+            crate::overlay::message("Not there: {0}.", &[&crate::overlay::translate(why)])
+        }
         _ if wanted != Mode::Off as u8 && !ACTIVE.load(Relaxed) => "The driver refused the mode.".to_owned(),
         _ => String::new(),
     }

@@ -563,18 +563,20 @@ pub(crate) fn record_from(
 
 /// For the settings menu: which sharpener runs, or why none.
 pub fn status() -> String {
+    use crate::overlay::{message, translate};
+    let filter = mode().label();
     if strength() <= 0.0 {
-        return format!("Off (DLSS filter: {}).", mode().label());
+        return message("Off (DLSS filter: {0}).", &[&filter]);
     }
     if let Some(why) = GIVEN_UP.get() {
-        return format!("{} failed: {why}.", mode().label());
+        return message("{0} failed: {1}.", &[&filter, &translate(why)]);
     }
     match crate::dlss::upscaler() {
         crate::dlss::DLSS if LAST_DLSS.load(Relaxed) != 0 => {
             let space = if HDR.load(Relaxed) { "linear HDR" } else { "SDR" };
-            format!("{} on DLSS's picture ({space}).", mode().label())
+            message("{0} on DLSS's picture ({1}).", &[&filter, &translate(space)])
         }
-        crate::dlss::DLSS => format!("{} on DLSS's picture.", mode().label()),
+        crate::dlss::DLSS => message("{0} on DLSS's picture.", &[&filter]),
         crate::dlss::FSR => "FSR's own sharpening (RCAS).".to_owned(),
         _ => "The title's own upscaler is not sharpened.".to_owned(),
     }

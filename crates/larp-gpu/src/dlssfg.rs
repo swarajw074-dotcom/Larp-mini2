@@ -284,16 +284,26 @@ pub(crate) fn asked_xess_multiplier() -> u32 {
 /// For the settings menu: how frame generation stands against what was
 /// asked for, and which generator generates; empty while none is asked for.
 pub fn status() -> String {
+    use crate::overlay::{message, translate};
     if crate::xefg::presents() {
         let cap_note = match crate::xefg::capped() {
-            Some((req, cap)) => format!(" ({req}x requested; Intel caps XeSS FG at {cap}x on non-Intel GPUs — 3x/4x require Intel Arc)"),
+            Some((req, cap)) => message(
+                " ({0}x requested; Intel caps XeSS FG at {1}x on non-Intel GPUs — 3x/4x require Intel Arc)",
+                &[&req, &cap],
+            ),
             None => String::new(),
         };
         return match crate::xefg::status() {
             Some((version, shown)) => {
-                format!("Intel XeSS {version} {shown}x generates (chosen at startup){cap_note}; these entries count in a run without it.")
+                message(
+                    "Intel XeSS {0} {1}x generates (chosen at startup){2}; these entries count in a run without it.",
+                    &[&version, &shown, &cap_note],
+                )
             }
-            None => format!("Intel XeSS frame generation is on (chosen at startup){cap_note}, waiting for the upscaler's frames; these entries count in a run without it."),
+            None => message(
+                "Intel XeSS frame generation is on (chosen at startup){0}, waiting for the upscaler's frames; these entries count in a run without it.",
+                &[&cap_note],
+            ),
         };
     }
     let asked = asked();
@@ -302,7 +312,7 @@ pub fn status() -> String {
     }
     let (generator, most) = match offered() {
         Ok(found) => found,
-        Err(why) => return format!("Not there: {why}."),
+        Err(why) => return message("Not there: {0}.", &[&translate(&why)]),
     };
     // The layer's upscaler, whose dispatch gives the inputs: as the title
     // was last told, without fixing what it is told first.
@@ -311,15 +321,15 @@ pub fn status() -> String {
     }
     let count = asked.min(most);
     let mut said = if (running(), generated_each()) != (Some(generator), count) {
-        format!("{}: taken at the title's next present.", generator.name())
+        message("{0}: taken at the title's next present.", &[&generator.name()])
     } else {
         match generator {
-            Generator::Dlss => format!("DLSS generates {count} to each frame ({}x); Streamline shows and paces them.", count + 1),
-            Generator::Fsr => format!("FSR generates {count} to each frame ({}x), by {}.", count + 1, fsr_version()),
+            Generator::Dlss => message("DLSS generates {0} to each frame ({1}x); Streamline shows and paces them.", &[&count, &(count + 1)]),
+            Generator::Fsr => message("FSR generates {0} to each frame ({1}x), by {2}.", &[&count, &(count + 1), &fsr_version()]),
         }
     };
     if asked > most {
-        said.push_str(&format!(" Its most is {}x.", most + 1));
+        said.push_str(&message(" Its most is {0}x.", &[&(most + 1)]));
     }
     said
 }
