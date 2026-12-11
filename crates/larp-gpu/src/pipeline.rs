@@ -754,7 +754,16 @@ fn skipped_shader(shaders: &[Arc<Shader>]) -> Option<&str> {
     static HASHES: OnceLock<Vec<String>> = OnceLock::new();
     let hashes = HASHES.get_or_init(|| {
         let value = std::env::var("LARP_SKIP_PIPELINES").unwrap_or_default();
-        parse_skip_hashes(&value)
+        let mut hashes = parse_skip_hashes(&value);
+        // "Remove letterboxing": the passes that draw the cinematic bars.
+        if crate::draw::no_letterbox() {
+            for hash in crate::draw::LETTERBOX_SHADERS {
+                if !hashes.iter().any(|h| h == hash) {
+                    hashes.push(hash.to_owned());
+                }
+            }
+        }
+        hashes
     });
     if hashes.is_empty() || shaders.iter().any(|shader| shader.cull) {
         return None;

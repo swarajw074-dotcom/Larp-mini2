@@ -51,6 +51,7 @@ export interface LaunchOptions {
   autoMinimize: boolean
   gameLanguage: string
   ultrawide: boolean
+  noLetterbox: boolean
   allowTearing: boolean
   vsync: boolean
   asyncCompute: boolean
