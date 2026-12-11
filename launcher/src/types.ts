@@ -53,6 +53,8 @@ export interface LaunchOptions {
   ultrawide: boolean
   allowTearing: boolean
   vsync: boolean
+  hdrMaxNits: number | null
+  hdrPaperWhite: number | null
   asyncCompute: boolean
   weatherFix: boolean
   dsTriggers: boolean
