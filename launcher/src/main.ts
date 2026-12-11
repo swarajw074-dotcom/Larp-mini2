@@ -8,6 +8,7 @@ import {
   advancedGroup,
   advancedGroups,
   advancedOverrideFields,
+  advancedTroubleshootingFields,
   autoCenterOptions,
   friendlyDescriptions,
   gameTabLaunchFields,
@@ -2260,6 +2261,7 @@ function drawSettingsTabContent(): void {
   const overridesHtml =
     filterKeys(advancedOverrideFields, 'overrides entitlements mfg unlocker') +
     (matches('shader replacements folder override', 'shaderReplace') ? renderPathSettingRow('shaderReplace') : '')
+  const troubleshootingHtml = filterKeys(advancedTroubleshootingFields, 'troubleshooting crash diagnostics device removed dred')
 
   const advancedDefs = [...definitions.values()].filter(def => def.advanced)
   let untestedCount = 0
@@ -2290,6 +2292,13 @@ function drawSettingsTabContent(): void {
       <div class="adv-section">
         <h3 class="adv-section-title">Overrides &amp; Entitlements</h3>
         <div class="flat-rows">${overridesHtml}</div>
+      </div>`
+  }
+  if (troubleshootingHtml) {
+    sections += `
+      <div class="adv-section">
+        <h3 class="adv-section-title">Troubleshooting</h3>
+        <div class="flat-rows">${troubleshootingHtml}</div>
       </div>`
   }
   if (untestedGroupsHtml) {
@@ -3292,6 +3301,7 @@ async function resetActiveSettingsTab(): Promise<void> {
     const allAdv = [
       ...advancedEngineFields,
       ...advancedOverrideFields,
+      ...advancedTroubleshootingFields,
       ...[...definitions.values()].filter(d => d.advanced).map(d => d.key),
     ]
     launchChanged = resetKeys(allAdv)
