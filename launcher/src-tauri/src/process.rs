@@ -266,6 +266,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_DS_LIGHTBAR",
     "LARP_MIP_BIAS",
     "LARP_KEPT_MIPS_MB",
+    "LARP_ALIAS_SHARE",
     "LARP_DSTORAGE_CACHE_GB",
 ];
 
@@ -495,6 +496,16 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     }
     if let Some(mb) = launch.kept_mips_mb {
         child.env("LARP_KEPT_MIPS_MB", mb.to_string());
+    }
+    // VRAM saver: Auto leaves it unset, so the engine shares the alias pool's
+    // host memory on cards under 10 GB (`larp_gpu::cardmem::share_pool`).
+    let alias_share = match launch.alias_share.as_str() {
+        "on" => Some("1"),
+        "off" => Some("0"),
+        _ => None,
+    };
+    if let Some(share) = alias_share {
+        child.env("LARP_ALIAS_SHARE", share);
     }
     if let Some(cap) = launch.dstorage_cache_gb {
         child.env("LARP_DSTORAGE_CACHE_GB", cap.to_string());
@@ -1117,6 +1128,38 @@ mod tests {
             env[std::ffi::OsStr::new("LARP_DLSS_INT8_DIR")],
             Some(runtime.as_os_str())
         );
+    }
+
+    #[test]
+    fn vram_saver_sets_alias_share_only_when_not_auto() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher");
+        let game = temp.path().join("game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game,
+                larp_exe: root.join("vodka.exe"),
+                data_dir: temp.path().join("data"),
+                cache_dir: temp.path().join("cache"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let alias_share = |config: &Config| {
+            prepare_command(config, &root, Kind::Play)
+                .unwrap()
+                .get_envs()
+                .find(|(key, _)| *key == "LARP_ALIAS_SHARE")
+                .and_then(|(_, value)| value.map(|value| value.to_string_lossy().into_owned()))
+        };
+        // Auto (the default) leaves the engine's own choice by VRAM.
+        assert_eq!(alias_share(&config), None);
+        config.launch.alias_share = "off".into();
+        assert_eq!(alias_share(&config).as_deref(), Some("0"));
+        config.launch.alias_share = "on".into();
+        assert_eq!(alias_share(&config).as_deref(), Some("1"));
     }
 
     #[test]

@@ -46,6 +46,7 @@ pub struct LaunchOptions {
     pub stream_budget: Option<u64>,
     pub card_budget: Option<u64>,
     pub kept_mips_mb: Option<u64>,
+    pub alias_share: String,
     pub ultimate_edition: bool,
     pub vice_city_pack: bool,
     pub dlss_preset: String,
@@ -81,6 +82,7 @@ impl Default for LaunchOptions {
             stream_budget: None,
             card_budget: None,
             kept_mips_mb: None,
+            alias_share: "auto".into(),
             ultimate_edition: false,
             vice_city_pack: false,
             dlss_preset: DEFAULT.into(),
@@ -305,6 +307,10 @@ impl Config {
         ensure!(
             matches!(options.rt.as_str(), "hardware" | "off"),
             "Choose a ray tracing mode"
+        );
+        ensure!(
+            matches!(options.alias_share.as_str(), "auto" | "on" | "off"),
+            "Choose a VRAM saver mode"
         );
         ensure!(
             SUPPORTED_LANGUAGES.contains(&self.language.as_str()),
@@ -557,6 +563,21 @@ mod tests {
         assert_eq!(
             Config::load(dir.path()).unwrap().theme.colors["accent"],
             "#333333"
+        );
+    }
+
+    #[test]
+    fn vram_saver_defaults_to_auto_and_validates_modes() {
+        let mut config: Config = serde_json::from_str(r#"{"launch": {}}"#).unwrap();
+        assert_eq!(config.launch.alias_share, "auto");
+        for mode in ["auto", "on", "off"] {
+            config.launch.alias_share = mode.into();
+            config.validate().unwrap();
+        }
+        config.launch.alias_share = "1".into();
+        assert_eq!(
+            config.validate().unwrap_err().to_string(),
+            "Choose a VRAM saver mode"
         );
     }
 }

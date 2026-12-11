@@ -272,6 +272,17 @@ export const launchFields: LaunchFieldMeta[] = [
     unit: 'MiB',
   },
   {
+    key: 'aliasShare',
+    label: 'VRAM Saver (Alias Sharing)',
+    description: 'Lets the game\'s aliased render targets share VRAM (LARP_ALIAS_SHARE). Auto turns it on for GPUs under 10 GB. Turning it Off can fix blue outlines near water but uses more VRAM; On forces it on larger GPUs too.',
+    control: 'segmented',
+    choices: [
+      ['auto', 'Auto'],
+      ['on', 'On'],
+      ['off', 'Off'],
+    ],
+  },
+  {
     key: 'dstorageCacheGb',
     label: 'DirectStorage Cache Cap',
     description: 'Maximum decoded data kept in the DirectStorage disk cache.',
@@ -470,6 +481,7 @@ export const advancedEngineFields: string[] = [
   'streamBudget',
   'cardBudget',
   'keptMipsMb',
+  'aliasShare',
   'dstorageCacheGb',
   'scaling_mode',
   'taa',
