@@ -398,7 +398,7 @@ void main(uint3 group_id : SV_GroupID, uint gi : SV_GroupIndex)
         uint k = (view_dword(w0, 0u) & 31u) << 3u;    // 0x98, 0xa0
         uint2 w1 = raw_const(e_1_20, sh_1_20, k);              // 0xa4
         uint tile = typed_rw_x(e_0_780, view_dword(w1, 0u) + group); // 0xb0, 0xb8
-        s87 = (tile & 0xffu) << 4u;                   // 0xc8, 0xe4: x of the tile's first pixel
+        s87 = ((tile & 0xffu) | ((tile >> 22u) & 256u)) << 4u;                   // 0xc8, 0xe4: x of the tile's first pixel
         s86 = ((tile >> 8u) & 0xffu) << 4u;           // 0xd0, 0xe0: its y
         s85 = tile >> 16u;                            // 0xd8: the tile's flags
     }

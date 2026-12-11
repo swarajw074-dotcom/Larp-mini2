@@ -767,6 +767,8 @@ pub(crate) struct HostPipeline {
     pub(crate) card_name: std::sync::OnceLock<&'static str>,
     /// Precomputed `(root_param, dword_index)` for `USER_GROUP_BASE` on compute pipelines.
     pub(crate) group_base: Option<(u32, u32)>,
+    /// Signature for dispatch records that set this pipeline's group-base DWORD.
+    pub(crate) split_signature: std::sync::OnceLock<Option<ID3D12CommandSignature>>,
 }
 
 /// Logs a pipeline that gets no host pipeline, once per reason.
@@ -1181,6 +1183,7 @@ impl HostPipeline {
                 quad_stage: false,
                 card_name: std::sync::OnceLock::new(),
                 group_base,
+                split_signature: std::sync::OnceLock::new(),
             });
         }
         let Some(g) = g else {
@@ -1262,6 +1265,7 @@ impl HostPipeline {
                 quad_stage: quad_stage.is_some(),
                 card_name: std::sync::OnceLock::new(),
                 group_base: None,
+                split_signature: std::sync::OnceLock::new(),
             });
         }
 
@@ -1425,6 +1429,7 @@ impl HostPipeline {
             quad_stage: quad_stage.is_some(),
             card_name: std::sync::OnceLock::new(),
             group_base: None,
+            split_signature: std::sync::OnceLock::new(),
             state: {
                 let (d, r, b) = (&g.depth, &g.rasterizer, &g.blend.RenderTarget[0]);
                 let face = |f: &D3D12_DEPTH_STENCILOP_DESC| {

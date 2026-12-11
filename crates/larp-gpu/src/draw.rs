@@ -7730,8 +7730,24 @@ impl State {
         let exempt = based
             .and(p.stages.first())
             .and_then(|stage| crate::indirect::bounded(stage.shader.hash.as_str()));
-        let parts = based
-            .filter(|_| exempt.is_none() && has_host_signature(DISPATCH, crate::indirect::PART_BYTES as u32));
+        let parts = based.filter(|_| exempt.is_none());
+        let split_signature = parts.and_then(|part| {
+            p.split_signature.get_or_init(|| {
+                let device = &crate::host::host()?.device;
+                match crate::indirect::split_signature(device, &p.root, part) {
+                    Ok(signature) => {
+                        #[cfg(feature = "diagnostics")]
+                        crate::passes::signature(&signature, DISPATCH);
+                        once!("large compute dispatches: using GPU-counted ExecuteIndirect");
+                        Some(signature)
+                    }
+                    Err(error) => {
+                        once!(%error, "large compute dispatches: using individual commands");
+                        None
+                    }
+                }
+            }).as_ref()
+        });
         let (clamped, at, exec_kind, exec_stride) = {
             args.refresh(list, arguments, len, Ask::sized(Who::Indirect, len));
             if let Some((s, at)) = &counter {
@@ -7819,8 +7835,11 @@ impl State {
             return false;
         }
         let sig_kind = if parts.is_some() { DISPATCH } else { exec_kind };
-        let sig_stride = if parts.is_some() { crate::indirect::PART_BYTES as u32 } else { exec_stride };
-        if self.last_sig.2.is_none() || self.last_sig.0 != sig_kind || self.last_sig.1 != sig_stride {
+        // The fallback executes one plain dispatch at a time after the base DWORD.
+        let sig_stride = if parts.is_some() { 12 } else { exec_stride };
+        if split_signature.is_none()
+            && (self.last_sig.2.is_none() || self.last_sig.0 != sig_kind || self.last_sig.1 != sig_stride)
+        {
             let Some(sig) = host_signature_cloned(sig_kind, sig_stride) else {
                 why("no host signature");
                 return false;
@@ -7874,19 +7893,28 @@ impl State {
             format!("indirect kind {kind} max {max} stride {stride} at {arguments:#x}{}", if parts.is_some() { " in parts" } else { "" })
         });
         // SAFETY: an open list with everything set; the scratch buffer and
-        // host copies are kept alive by the list, and the signature is cached on `self.last_sig`.
-        let signature = &self.last_sig.2.as_ref().unwrap().0;
+        // host copies stay live on the list. The counted signature belongs to the pipeline.
         if let Some((param, dword)) = parts {
             unsafe {
-                for part in 0..crate::indirect::SPLIT {
-                    list.list.SetComputeRoot32BitConstant(param, part * crate::indirect::PART, dword);
-                    let at = at + u64::from(part) * crate::indirect::PART_BYTES;
-                    list.list.ExecuteIndirect(signature, 1, bounded, at, None, 0);
+                if let Some(signature) = split_signature {
+                    list.keep(signature);
+                    list.list.ExecuteIndirect(
+                        signature, crate::indirect::SPLIT, bounded, at,
+                        bounded, at + crate::indirect::SPLIT_COUNT_OFFSET,
+                    );
+                } else {
+                    let signature = &self.last_sig.2.as_ref().unwrap().0;
+                    for part in 0..crate::indirect::SPLIT {
+                        list.list.SetComputeRoot32BitConstant(param, part * crate::indirect::PART, dword);
+                        let args = at + u64::from(part) * crate::indirect::PART_BYTES + 4;
+                        list.list.ExecuteIndirect(signature, 1, bounded, args, None, 0);
+                    }
+                    list.list.SetComputeRoot32BitConstant(param, 0, dword);
                 }
-                list.list.SetComputeRoot32BitConstant(param, 0, dword);
             }
             self.sent.forget(true, param);
         } else {
+            let signature = &self.last_sig.2.as_ref().unwrap().0;
             unsafe {
                 list.list.ExecuteIndirect(
                     signature,
