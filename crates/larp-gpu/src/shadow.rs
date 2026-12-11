@@ -3943,7 +3943,8 @@ pub(crate) enum Registered {
 /// ask for its copy: a copy of another title buffer still registered over
 /// its bytes (the buffer that had the address before, kept past its
 /// release) is let go first, and windows outside buffers already over it
-/// are counted (`crate::regions::Refused::WindowBefore`). Inside the
+/// are counted (`crate::regions::window_before_taken`: apart by whether
+/// bytes asked of them lie in it or only their grid cell does). Inside the
 /// creation of a buffer object of `crate::bufobj` this registration is the
 /// object's, and other title buffers still registered over its bytes are
 /// let go the same way.
@@ -4033,12 +4034,25 @@ fn insert(resource: usize, start: u64, len: u64, class: Registered) {
         crate::host::retire(shadow);
     }
     if take.is_some() {
-        let windows = {
+        // Every window sharing a byte with the buffer, with what was asked
+        // of it (said with the lock let go). Windows are 4 MiB or longer (an
+        // ask across a grid line makes one of 8 MiB, and so on): all that
+        // begin less than the longest one made below the buffer are looked
+        // at, not only those within one grid step of it.
+        let windows: Vec<((u64, u64), [u64; 2], bool)> = {
             let loose = LOOSE.lock().unwrap_or_else(|e| e.into_inner());
-            loose.range((start.saturating_sub(WINDOW), 0)..(end, 0)).filter(|(k, _)| k.0 + k.1 > start).count()
+            let from = start.saturating_sub(LONGEST_WINDOW.load(Ordering::Relaxed));
+            loose
+                .range((from, 0)..(end, 0))
+                .filter(|(k, _)| k.0 + k.1 > start)
+                .map(|(k, s)| {
+                    let asked = [s.asked[0].load(Ordering::Relaxed), s.asked[1].load(Ordering::Relaxed)];
+                    (*k, asked, s.unsized_asks.load(Ordering::Relaxed) > 0)
+                })
+                .collect()
         };
-        for _ in 0..windows {
-            crate::regions::refused(crate::regions::Refused::WindowBefore, start as usize, len as usize);
+        for (window, asked, unsized_asks) in windows {
+            crate::regions::window_before_taken(window, asked, unsized_asks, (start, len));
         }
     }
 }
@@ -5268,6 +5282,11 @@ fn missed<M: std::ops::Deref<Target = Buffers>>(map: M, address: u64, end: u64, 
 /// a whole run.
 const WINDOW: u64 = 4 << 20;
 
+/// The longest window outside buffers made so far (never less than
+/// [`WINDOW`]): how far below a buffer just taken a window over it can
+/// begin (`insert`).
+static LONGEST_WINDOW: AtomicU64 = AtomicU64::new(WINDOW);
+
 /// The window (start, bytes) of title memory for an ask of `[address,
 /// end)` on a grid of `grid` bytes.
 fn window_of(address: u64, end: u64, grid: u64) -> (u64, u64) {
@@ -5345,18 +5364,22 @@ fn loose(address: u64, end: u64, unsized_ask: bool) -> Option<Arc<Shadow>> {
         crate::regions::refused(crate::regions::Refused::Window, address as usize, (end - address) as usize);
         let shadow = Arc::new(Shadow::owned_copy(start, len, true)?);
         note(&shadow);
+        LONGEST_WINDOW.fetch_max(len, Ordering::Relaxed);
         map.insert((start, len), shadow.clone());
         crate::descriptor::stage::changed(start, start + len);
         return Some(shadow);
     }
     // Partly over a taken buffer (`crate::wcheap`): mirrored as any window,
-    // its bytes there title memory's (counted, and said).
+    // its bytes there title memory's (counted, and said, apart by whether
+    // the ask itself reads into the buffer or only the window's grid cell
+    // meets it).
     if crate::regions::touches_taken(start as usize, len as usize) {
         crate::regions::window_over_taken(
             address as usize,
             (end - address) as usize,
             start as usize,
             len as usize,
+            unsized_ask,
             std::panic::Location::caller(),
         );
     }
@@ -5366,6 +5389,7 @@ fn loose(address: u64, end: u64, unsized_ask: bool) -> Option<Arc<Shadow>> {
         padded::window_made();
     }
     note(&shadow);
+    LONGEST_WINDOW.fetch_max(len, Ordering::Relaxed);
     map.insert((start, len), shadow.clone());
     crate::descriptor::stage::changed(start, start + len);
     drop(map);
