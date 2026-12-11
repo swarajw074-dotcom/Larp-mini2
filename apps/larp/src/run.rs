@@ -84,6 +84,16 @@ pub fn run(
     });
     println!("console        {}", larp_hle::console::current().name());
     larp_hle::cardmem::ask(card_budget.map(|mb| mb << 20));
+    // A 4 GB card's profile (`larp_hle::settings::load` fills in the options
+    // still at the title's default): said here so a log shows what this run
+    // goes by before the card itself is asked.
+    println!(
+        "card memory    the 4 GB profile: {}",
+        std::env::var("LARP_LOW_VRAM").map_or_else(
+            |_| "auto (the card's own size)".to_owned(),
+            |v| format!("{} (LARP_LOW_VRAM)", v.trim()),
+        )
+    );
     let dlls = larp_loader::load_title_dlls(image.info(), title_dir, &images, &wanted)?;
     for (name, dll) in &dlls {
         println!("title dll      {name} at {:#x}", dll.base());

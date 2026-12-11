@@ -30,7 +30,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use larp_game::hooks::SettingsManager;
-use larp_game::settings::{BLOCK_SIZE, Kind, SETTINGS, ScreenEffect, Setting, Target, When, size, size_of};
+use larp_game::settings::{
+    BLOCK_SIZE, Kind, SETTINGS, ScreenEffect, Setting, Target, When, size, size_of,
+};
 
 pub use menu::{
     BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, input,
@@ -316,6 +318,49 @@ fn save(path: &Path, text: &str) -> std::io::Result<()> {
     std::fs::rename(&new, path)
 }
 
+/// On a low-VRAM card (`larp_gpu::cardmem::low_vram`), any option the
+/// player left at the title's default is given the 4 GB card's value from
+/// [`larp_gpu::cardmem::LOW_VRAM_PLAN`], and returned for the settings file
+/// so the F10 menu and the launcher show it. An option the player set (or
+/// the environment fixed) wins: nothing here overrides a choice.
+fn apply_low_vram(opts: &mut [Opt]) -> Vec<(&'static str, String, Page)> {
+    if !larp_gpu::cardmem::low_vram() {
+        return Vec::new();
+    }
+    let plan = larp_gpu::cardmem::LOW_VRAM_PLAN;
+    let mut given = Vec::new();
+    for o in opts.iter_mut() {
+        if o.def.at_launch() || o.wanted.is_some() || o.env.is_some() {
+            continue;
+        }
+        let text = match o.def.key {
+            "upscaler_mode" => plan.upscaler_mode,
+            "draw_scale" => plan.draw_scale,
+            "crowd_density" => plan.crowd_density,
+            "traffic_density" => plan.traffic_density,
+            "texture_detail" => match plan.texture_drop {
+                1 => "1 level down",
+                2 => "2 levels down",
+                _ => continue,
+            },
+            _ => continue,
+        };
+        let Some(i) = o
+            .def
+            .choices
+            .iter()
+            .position(|c| c.text.eq_ignore_ascii_case(text))
+        else {
+            continue;
+        };
+        o.wanted = Some(Some(i));
+        o.running = o.wanted;
+        ours(o.def.target, o.written());
+        given.push((o.def.key, o.def.choices[i].text.to_owned(), o.def.page));
+    }
+    given
+}
+
 /// Reads the settings file at `path`, writing it with its defaults first
 /// if there is none, and says in the log what it changes. Call before the
 /// title runs.
@@ -344,7 +389,7 @@ pub fn load(path: PathBuf) {
             String::new()
         }
     };
-    let file = file::File::parse(&text);
+    let mut file = file::File::parse(&text);
     let mut opts: Vec<Opt> = SETTINGS
         .iter()
         .map(|def| Opt {
@@ -400,6 +445,25 @@ pub fn load(path: PathBuf) {
     for o in &mut opts {
         o.running = o.wanted;
         ours(o.def.target, o.written());
+    }
+    let low = apply_low_vram(&mut opts);
+    if !low.is_empty() {
+        for (key, value, page) in &low {
+            file.set(key, value, *page);
+        }
+        match save(&path, &file.text()) {
+            Ok(()) => tracing::info!(
+                "settings: low-VRAM card (under 5 GB): the 4 GB profile fills the options left at default: {}",
+                low.iter()
+                    .map(|(key, value, _)| format!("{key}={value}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Err(e) => tracing::warn!(
+                "settings: {} not written with the 4 GB profile ({e})",
+                path.display()
+            ),
+        }
     }
     let set: Vec<String> = opts
         .iter()

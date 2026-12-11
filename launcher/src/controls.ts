@@ -10,6 +10,33 @@ export interface PathFieldMeta {
   help: string
 }
 
+/**
+ * The settings a 4 GB card takes, by the `settings.ini` key, with the text
+ * each setting's own choices use (the same values `pcsetup::LOW_VRAM_SETTINGS`
+ * and `larp_gpu::cardmem::LOW_VRAM_PLAN` hold).
+ */
+export const lowVramProfile: { key: string; label: string; value: string }[] = [
+  { key: 'upscaler_mode', label: 'Upscaler mode', value: 'performance' },
+  { key: 'texture_detail', label: 'Texture detail', value: '2 levels down' },
+  { key: 'draw_scale', label: 'Draw distance', value: '70%' },
+  { key: 'crowd_density', label: 'Crowd density', value: '50%' },
+  { key: 'traffic_density', label: 'Traffic density', value: '50%' },
+]
+
+/** The card's real own memory in GB (DXGI reports 3.9 GB for a 4 GB card). */
+export function physicalVramGb(bytes: number | null | undefined): number {
+  const gb = (bytes ?? 0) / 2 ** 30
+  if (gb <= 0) return 0
+  const whole = Math.round(gb)
+  return whole > 0 && Math.abs(whole - gb) < 0.25 ? whole : gb
+}
+
+/** Whether the card has 4 GB (or its neighbourhood) of its own memory. */
+export function isLowVram(bytes: number | null | undefined): boolean {
+  const gb = physicalVramGb(bytes)
+  return gb > 0 && gb < 5
+}
+
 export const pathFields: PathFieldMeta[] = [
   {
     key: 'gameDir',
@@ -211,9 +238,9 @@ export const launchFields: LaunchFieldMeta[] = [
   {
     key: 'subrenderWorkers',
     label: 'Subrender Workers',
-    description: 'Command recording threads (valid range: 5–8; runtime clamps outside this range).',
+    description: 'Command recording threads (valid range: 4–8; runtime clamps outside this range). A 4-core laptop CPU is fastest at 4–5; a 6-core or better at 6–8.',
     control: 'select',
-    choices: pairChoices('5', '6', '7', '8'),
+    choices: pairChoices('4', '5', '6', '7', '8'),
   },
   {
     key: 'dlssPreset',

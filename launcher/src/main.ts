@@ -16,9 +16,12 @@ import {
   graphicsTabFields,
   icons,
   isBinarySwitchDef,
+  isLowVram,
   keybindGroups,
   launchFields,
+  lowVramProfile,
   pathFields,
+  physicalVramGb,
   postfxFields,
   worldFields,
   promptStyleOptions,
@@ -1080,6 +1083,90 @@ function renderFirstRunSetup(): string {
     </section>`
 }
 
+/** Which of the 4 GB profile's settings are not set yet, by their labels. */
+function lowVramMissing(): string[] {
+  if (!isLowVram(hardware?.vramBytes)) return []
+  return lowVramProfile.filter(p => settingValue(p.key) !== p.value).map(p => p.label)
+}
+
+/**
+ * One click for a 4 GB card: the lighter console, half-resolution drawing
+ * through DLSS/FSR performance mode, coarser streamed textures and the
+ * CPU-side cuts. The layer's own first run fills the same settings in where
+ * they are still at the title's default (`LARP_LOW_VRAM`).
+ */
+function applyLowVramProfile(): void {
+  if (config.launch.console !== 'series-s') {
+    config.launch.console = 'series-s'
+    config.launch.lowVram = true
+    void saveConfig('Console: Series S (4 GB)').catch(() => undefined)
+    dropNativeOnSeriesS()
+  } else if (!config.launch.lowVram) {
+    config.launch.lowVram = true
+    void saveConfig('4 GB profile: On').catch(() => undefined)
+  }
+  for (const { key, value } of lowVramProfile) saveTitleSetting(key, value)
+  // Half-resolution drawing is what the upscaler attaches to: DLSS where
+  // the driver has it, FSR otherwise (the layer's own default).
+  if (settingValue('upscaler') === 'off') {
+    pendingSettingWrites.upscaler = isNvidiaGpu() ? 'dlss' : 'fsr'
+    values.upscaler = pendingSettingWrites.upscaler
+  }
+  // Frame generation only where Streamline and MFG-Unlocker are in place (the
+  // Play screen's banner installs them); Reflex costs nothing and helps here.
+  const stack = dlssFgStackState()
+  if (
+    isNvidiaGpu() &&
+    stack.checked &&
+    stack.streamlineReady &&
+    stack.mfgReady &&
+    settingValue('frame_generation') !== '2x'
+  ) {
+    pendingSettingWrites.frame_generation = '2x'
+    pendingSettingWrites.frame_generator = 'dlss'
+    values.frame_generation = '2x'
+    values.frame_generator = 'dlss'
+  }
+  if (isNvidiaGpu() && settingValue('reflex') === 'default') {
+    pendingSettingWrites.reflex = 'on'
+    values.reflex = 'on'
+  }
+  void flushSettingWrites('4 GB profile')
+  refreshSettingsViewPreservingFocus()
+}
+
+/** The Play screen's line for a 4 GB card: what is left to gain, and why. */
+function renderLowVramOnPlay(): string {
+  if (!isLowVram(hardware?.vramBytes)) return ''
+  const missing = lowVramMissing()
+  const name = compactGpuName(hardware?.gpu)
+  if (!missing.length) {
+    return `
+      <div class="mfg-inline-bar">
+        <div class="mfg-inline-info">
+          <span class="dot ok"></span>
+          <span>
+            <strong>${esc(name)} · 4 GB profile on</strong>
+            <span class="mfg-inline-sub">Half-resolution drawing (DLSS/FSR performance), the coarsest streamed textures, 70% draw distance, half the crowd and traffic.</span>
+          </span>
+        </div>
+      </div>`
+  }
+  return `
+    <div class="mfg-inline-bar is-missing">
+      <div class="mfg-inline-info">
+        <span class="dot warn"></span>
+        <span>
+          <strong>Set up for your card's 4 GB of VRAM</strong>
+          <span class="mfg-inline-sub">One click: half-resolution drawing (about 8× fewer pixels), the coarsest streamed textures, and the CPU-side cuts. Not set yet: ${esc(missing.join(', '))}.</span>
+        </span>
+      </div>
+      <div class="mfg-inline-actions">
+        <button type="button" class="btn sm primary" data-action="apply-low-vram">${icons.spark}<span>Apply 4 GB profile</span></button>
+      </div>
+    </div>`
+}
+
 function renderMfgBannerOnPlay(): string {
   if (!isNvidiaGpu()) return ''
   const stack = dlssFgStackState()
@@ -1215,6 +1302,7 @@ function renderQuickGraphicsInner(): string {
         renderSegmentedHtml('setting', 'frame_rate', settingValue('frame_rate'), segmentedTitleControls.frame_rate),
       )}
     </div>
+    ${renderLowVramOnPlay()}
     ${renderXessBannerOnPlay()}
     ${renderMfgBannerOnPlay()}`
 }
@@ -3315,7 +3403,7 @@ let savesExtra: string | null = null
 
 /** Mirrors `pcsetup::recommended_preset` (Rust): console and texture detail by VRAM. */
 function recommendedPreset(): { console: string; texture: string } | null {
-  const gb = (hardware?.vramBytes ?? 0) / 2 ** 30
+  const gb = physicalVramGb(hardware?.vramBytes)
   if (gb <= 0) return null
   if (gb < 7) return { console: 'series-s', texture: '2 levels down' }
   if (gb < 11) return { console: 'series-s', texture: 'default' }
@@ -3332,6 +3420,7 @@ async function refreshSetup(): Promise<void> {
         config,
         console: config.launch.console,
         texture: settingValue('texture_detail'),
+        values,
       }),
       config.paths.dataDir
         ? invoke<SaveSource[]>('find_saves', { dataDir: config.paths.dataDir, extra: savesExtra })
@@ -3368,10 +3457,17 @@ async function applySetupFix(id: string): Promise<boolean> {
           await saveConfig('Console: Series S')
         }
         dropNativeOnSeriesS()
-        if (preset.texture !== 'default' && settingValue('texture_detail') !== preset.texture) {
+        if (isLowVram(hardware?.vramBytes)) {
+          // The 4 GB card's whole profile, not just the textures.
+          for (const { key, value } of lowVramProfile) saveTitleSetting(key, value)
+          if (!config.launch.lowVram) {
+            config.launch.lowVram = true
+            await saveConfig('4 GB profile: On')
+          }
+        } else if (preset.texture !== 'default' && settingValue('texture_detail') !== preset.texture) {
           saveTitleSetting('texture_detail', preset.texture, 'Texture Detail')
-          await flushSettingWrites('Recommended settings')
         }
+        await flushSettingWrites('Recommended settings')
       }
       setupResults[id] = 'Recommended settings applied.'
     } else if (id === 'gpu') {
@@ -3596,6 +3692,10 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     }
     case 'apply-best-preset':
       applyBestPreset()
+      break
+    case 'apply-low-vram':
+      applyLowVramProfile()
+      setNotice('4 GB profile applied: Series S, DLSS/FSR performance, texture detail 2 levels down, draw distance 70%, crowd and traffic 50%.')
       break
     case 'install-dlss-fg': {
       const stack = dlssFgStackState()

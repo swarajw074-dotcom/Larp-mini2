@@ -43,6 +43,8 @@ export interface LaunchOptions {
   dlssPreset: string
   dlssInt8: string
   rt: string
+  /** A 4 GB card's profile: the layer fills these options in at their defaults. */
+  lowVram: boolean
   mipBias: number | null
   subrenderWorkers: number
   lazyPipelines: boolean

@@ -73,6 +73,30 @@ pub fn recommended_preset(vram_gb: f64) -> Option<(&'static str, &'static str)> 
     }
 }
 
+/// The card's real own memory, in GB: DXGI's `DedicatedVideoMemory` is a
+/// little under the physical size on some drivers (3.9 GB for a 4 GB
+/// card), so a value just under a whole number of GB is rounded up to it.
+pub fn physical_vram_gb(reported: f64) -> f64 {
+    let whole = reported.round();
+    if whole > 0.0 && (whole - reported).abs() < 0.25 { whole } else { reported }
+}
+
+/// The 4 GB card's settings, applied with the VRAM preset on request
+/// (`settings.ini` keys and values; `larp_hle::settings` fills the same ones
+/// in-game where they are at the title's default).
+pub const LOW_VRAM_SETTINGS: &[(&str, &str)] = &[
+    ("upscaler_mode", "performance"),
+    ("texture_detail", "2 levels down"),
+    ("draw_scale", "70%"),
+    ("crowd_density", "50%"),
+    ("traffic_density", "50%"),
+];
+
+/// The settings [`LOW_VRAM_SETTINGS`] holds for a card of `vram_gb` GB.
+pub fn low_vram_settings(vram_gb: f64) -> &'static [(&'static str, &'static str)] {
+    if vram_gb > 0.0 && vram_gb < 5.0 { LOW_VRAM_SETTINGS } else { &[] }
+}
+
 // ---------------------------------------------------------------------------
 // Small Windows readers, through the tools every Windows has (reg, tasklist).
 // ---------------------------------------------------------------------------
@@ -180,7 +204,8 @@ fn facts() -> Facts {
             if let Some((adapter, desc)) = hardware.first() {
                 facts.gpu = String::from_utf16_lossy(&desc.Description).trim_end_matches('\0').to_owned();
                 facts.vendor = desc.VendorId;
-                facts.vram_gb = desc.DedicatedVideoMemory as f64 / (1u64 << 30) as f64;
+                facts.vram_gb =
+                    physical_vram_gb(desc.DedicatedVideoMemory as f64 / (1u64 << 30) as f64);
                 if desc.VendorId == 0x10de {
                     if let Ok(umd) = adapter.CheckInterfaceSupport(&IDXGIDevice::IID) {
                         facts.nvidia_driver = Some(nvidia_version(umd as u64));
@@ -383,20 +408,79 @@ fn check_driver(facts: &Facts) -> Option<Check> {
     })
 }
 
-fn check_preset(facts: &Facts, console: &str, texture: &str) -> Option<Check> {
+/// What the settings file holds, by key, for the VRAM preset's check.
+pub type Settings = std::collections::BTreeMap<String, String>;
+
+/// How the preset's check names a setting (`settings.ini` key → its label).
+fn label(key: &str) -> &str {
+    match key {
+        "upscaler_mode" => "upscaler mode",
+        "texture_detail" => "texture detail",
+        "draw_scale" => "draw distance",
+        "crowd_density" => "crowd density",
+        "traffic_density" => "traffic density",
+        other => other,
+    }
+}
+
+fn check_preset(
+    facts: &Facts,
+    console: &str,
+    texture: &str,
+    values: &Settings,
+) -> Option<Check> {
     let (want_console, want_texture) = recommended_preset(facts.vram_gb)?;
     let title = "Settings for your VRAM";
-    let ok = console == want_console && (want_texture == "default" || texture == want_texture);
-    let wanted = if want_texture == "default" {
-        "Series S".to_owned()
+    let low = low_vram_settings(facts.vram_gb);
+    let held = |key: &str| values.get(key).map_or("default", String::as_str);
+    let wanted = if low.is_empty() {
+        if want_texture == "default" {
+            "Series S".to_owned()
+        } else {
+            "Series S and Texture Detail −2 levels (fixes textures staying black or blurry on 6 GB \
+             cards)"
+                .to_owned()
+        }
     } else {
-        "Series S and Texture Detail −2 levels (fixes textures staying black or blurry on 6 GB cards)".to_owned()
+        "the 4 GB profile: Series S, textures 2 levels down, DLSS/FSR performance, draw distance \
+         70%, crowd and traffic 50% (about 8× fewer pixels drawn and far less memory paging)"
+            .to_owned()
     };
-    Some(if ok {
-        Check::new("preset", title, Status::Ok, format!("Matches the recommendation for {:.0} GB: {wanted}.", facts.vram_gb))
+    let mut off: Vec<String> = Vec::new();
+    if console != want_console {
+        let which = if want_console == "series-s" { "Series S" } else { "Series X" };
+        off.push(format!("console {which}"));
+    }
+    if want_texture != "default" && texture != want_texture {
+        off.push(format!("texture detail {want_texture}"));
+    }
+    for (key, want) in low {
+        if key == "texture_detail" && texture == *want {
+            continue;
+        }
+        if held(key) != *want {
+            off.push(format!("{} {want}", label(key)));
+        }
+    }
+    Some(if off.is_empty() {
+        Check::new(
+            "preset",
+            title,
+            Status::Ok,
+            format!("Matches the recommendation for {:.0} GB: {wanted}.", facts.vram_gb),
+        )
     } else {
-        Check::new("preset", title, Status::Warn, format!("Recommended for {:.0} GB: {wanted}.", facts.vram_gb))
-            .fix("Apply recommended", false, false)
+        Check::new(
+            "preset",
+            title,
+            Status::Warn,
+            format!(
+                "Recommended for {:.0} GB: {wanted}. Not set: {}.",
+                facts.vram_gb,
+                off.join(", ")
+            ),
+        )
+        .fix("Apply recommended", false, false)
     })
 }
 
@@ -667,13 +751,19 @@ fn check_memory(facts: &Facts, cache_dir: &Path) -> Check {
 }
 
 /// Every check, for the launcher's config and the settings it read.
-pub fn run_checks(config: &Config, root: &Path, console: &str, texture: &str) -> Vec<Check> {
+pub fn run_checks(
+    config: &Config,
+    root: &Path,
+    console: &str,
+    texture: &str,
+    values: &Settings,
+) -> Vec<Check> {
     let facts = facts();
     let procs = processes();
     let exe = &config.paths.larp_exe;
     let mut checks = vec![check_gpu(&facts)];
     checks.extend(check_driver(&facts));
-    checks.extend(check_preset(&facts, console, texture));
+    checks.extend(check_preset(&facts, console, texture, values));
     checks.push(check_pagefile(&facts));
     checks.extend(check_nvprofile(&facts, exe, root));
     checks.extend(check_gpu_preference(&facts, exe));
@@ -877,6 +967,39 @@ mod tests {
         assert_eq!(recommended_preset(10.0), Some(("series-s", "default")));
         assert_eq!(recommended_preset(12.0), None);
         assert_eq!(recommended_preset(0.0), None);
+        // DXGI's 3.9 GB for a 4 GB card is the card's 4 GB.
+        assert_eq!(physical_vram_gb(3.92), 4.0);
+        assert_eq!(physical_vram_gb(7.98), 8.0);
+        assert_eq!(physical_vram_gb(5.5), 5.5);
+        // A 4 GB card takes the whole profile; others take none of it.
+        assert_eq!(low_vram_settings(4.0).len(), LOW_VRAM_SETTINGS.len());
+        assert!(low_vram_settings(6.0).is_empty());
+        assert!(low_vram_settings(0.0).is_empty());
+    }
+
+    #[test]
+    fn the_four_gb_preset_is_checked_whole() {
+        let facts = Facts {
+            gpu: "NVIDIA GeForce RTX 2050".into(),
+            vendor: 0x10de,
+            vram_gb: 4.0,
+            ..Default::default()
+        };
+        let full: Settings = LOW_VRAM_SETTINGS
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        let mut with_console = full.clone();
+        let check = check_preset(&facts, "series-s", "2 levels down", &with_console).unwrap();
+        assert_eq!(check.status, Status::Ok, "{}", check.detail);
+
+        // The console at the heavier profile, and a setting put back up.
+        with_console.remove("draw_scale");
+        let check = check_preset(&facts, "series-x", "2 levels down", &with_console).unwrap();
+        assert_eq!(check.status, Status::Warn);
+        assert!(check.detail.contains("Series S"), "{}", check.detail);
+        assert!(check.detail.contains("draw distance 70%"), "{}", check.detail);
+        assert!(check.fix.is_some());
     }
 
     #[test]

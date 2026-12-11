@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased — 4 GB GPU Profile (RTX 2050 / 3050 4 GB, GTX 1650, MX 550)
+
+> Built for a laptop like an **RTX 2050 4 GB / 16 GB RAM**: the card, not the CPU, was the
+> wall (4 GB fills in the first minute of play; after that the driver pages to system RAM and
+> the frame rate falls to single digits, and the cutscenes stutter on every new texture).
+
+### The 4 GB profile
+- **`larp run` fills the profile in itself (`larp_gpu::cardmem::low_vram`, `LARP_LOW_VRAM`):** on
+  a card whose own memory is under 5 GB (or whose DXGI budget is, when the size does not come
+  through) every option the player left at the title's default is given the 4 GB card's value
+  and written into `settings.ini`, so the `F10` menu shows it afterwards:
+  `upscaler_mode = performance` (960×540 drawn at 1080p, about 8× fewer pixels),
+  `texture_detail = 2 levels down`, `draw_scale = 70%`, `crowd_density = 50%`,
+  `traffic_density = 50%`. An option the player set, or an environment variable fixes, wins.
+- **Launcher: "Apply 4 GB profile" on the Play screen** (and the same settings when PC Setup's
+  *Settings for your VRAM* is applied): Series S, DLSS/FSR performance, DLSS Frame Gen 2× and
+  Reflex where the driver has them, the coarse textures and the CPU-side cuts, in one click.
+- **PC Setup checks the whole profile now**, not just console and textures: a setting put back
+  up is named in the warning (`Not set: draw distance 70%, …`).
+- **DXGI's `DedicatedVideoMemory` is rounded to the card's real size** (3.9 GB reported for a
+  4 GB card is a 4 GB card), so the 4 GB boundary is not missed by a few hundred MB.
+- **Subrender workers can be set to 4** (was clamped to 5–8), for 4-core laptop CPUs where the
+  recording threads compete with the title's own.
+- The upscaler-mode description now says what each mode costs on the card, and what quality
+  and above do to a 4 GB card's memory.
+
+### Upgrading
+- Launch once and accept the profile (or press **Apply 4 GB profile**), then **Prepare Shaders**
+  once (the changed shader list re-translates). Delete `LARP_CACHE_DIR\shaders` only if a warm launch
+  still stutters after that.
+
 ## 0.5.5 — Warm Pipeline Manifest, Red Smoke Compiler Fix, Ray Reconstruction Moiré Fix, 16:10, Languages & Launcher Polish
 
 > **First launch after upgrading (~5–7 min one-time, >92% cache preserved):** Fixing the `narrow_guarded_selects` shader compiler bug triggers a one-time CPU DXIL re-translation and recompiles only the ~5% of pipelines (`~5,520` of `107,356`) whose DXIL actually changed — **over 92% of your existing D3D12 pipeline blobs remain cached on disk**. Every launch after that uses the new **Warm Pipeline Manifest** (`warm-manifest-v1.bin`) and completes startup in **~10 seconds**.

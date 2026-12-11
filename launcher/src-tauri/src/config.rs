@@ -51,6 +51,9 @@ pub struct LaunchOptions {
     pub dlss_preset: String,
     pub dlss_int8: String,
     pub rt: String,
+    /// A 4 GB card's profile (`larp_gpu::cardmem::low_vram`): the layer fills
+    /// these options in where they are still at the title's default.
+    pub low_vram: bool,
     pub mip_bias: Option<f32>,
     pub subrender_workers: u8,
     pub lazy_pipelines: bool,
@@ -86,6 +89,7 @@ impl Default for LaunchOptions {
             dlss_preset: DEFAULT.into(),
             dlss_int8: "off".into(),
             rt: "hardware".into(),
+            low_vram: false,
             mip_bias: None,
             subrender_workers: 8,
             lazy_pipelines: false,
@@ -208,7 +212,7 @@ impl Config {
                 base.join("data")
             }
         });
-        Self {
+        let mut config = Self {
             paths: Paths {
                 game_dir,
                 larp_exe,
@@ -218,7 +222,16 @@ impl Config {
                 shader_replace: from_env("LARP_SHADER_REPLACE").unwrap_or_default(),
             },
             ..Self::default()
-        }
+        };
+        // A first start on a 4 GB card takes its profile without asking
+        // (`larp_gpu::cardmem::low_vram` does the same in-game by the
+        // budget, for the settings then still at the title's default); the
+        // Play screen and PC Setup show it and can put it back.
+        config.launch.low_vram = crate::hardware::detect().vram_bytes.is_some_and(|bytes| {
+            let gb = crate::pcsetup::physical_vram_gb(bytes as f64 / (1u64 << 30) as f64);
+            !crate::pcsetup::low_vram_settings(gb).is_empty()
+        });
+        config
     }
 
     pub fn load(base: &Path) -> Result<Self> {
@@ -231,7 +244,7 @@ impl Config {
                     .ok()
                     .and_then(|exe| exe.parent().map(Path::to_owned));
                 let mut dirty = migrate_core_exe(&mut config.paths, beside.as_deref());
-                let clamped = config.launch.subrender_workers.clamp(5, 8);
+                let clamped = config.launch.subrender_workers.clamp(4, 8);
                 if clamped != config.launch.subrender_workers {
                     config.launch.subrender_workers = clamped;
                     dirty = true;
@@ -319,8 +332,8 @@ impl Config {
             "Mip bias must be a finite number"
         );
         ensure!(
-            (5..=8).contains(&options.subrender_workers),
-            "Subrender workers must be between 5 and 8"
+            (4..=8).contains(&options.subrender_workers),
+            "Subrender workers must be between 4 and 8"
         );
         for (label, value) in [
             ("Stream budget", options.stream_budget),
@@ -542,6 +555,9 @@ mod tests {
         let mut config = Config::initial(dir.path());
         config.launch.resolution = "2560x1440".into();
         config.launch.card_budget = Some(6144);
+        // Set explicitly: `initial` decides it from the card of the machine
+        // the test runs on.
+        config.launch.low_vram = true;
         config.theme.preset = "paper".into();
         config
             .theme
