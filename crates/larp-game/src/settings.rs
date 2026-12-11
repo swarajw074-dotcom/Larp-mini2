@@ -73,6 +73,8 @@ pub enum Target {
     CrowdDensity,
     /// Live road & parked vehicle traffic density multiplier (`larp_hle::population`).
     TrafficDensity,
+    /// One of DLSS 5 Neural Rendering's options ([`DlssNr`]).
+    DlssNr(DlssNr),
 }
 
 impl Target {
@@ -96,6 +98,7 @@ impl Target {
             Target::DisplayMode => Some("borderless"),
             Target::Hdr => Some("off"),
             Target::DrawScale | Target::CrowdDensity | Target::TrafficDensity => Some("100%"),
+            Target::DlssNr(nr) => Some(nr.layer_default()),
         }
     }
 
@@ -118,7 +121,71 @@ impl Target {
             | Target::DisplayMode
             | Target::Hdr
             | Target::CrowdDensity
-            | Target::TrafficDensity => false,
+            | Target::TrafficDensity
+            | Target::DlssNr(_) => false,
+        }
+    }
+}
+
+/// One of DLSS 5 Neural Rendering's options ([`Target::DlssNr`]), each a
+/// field of `larp_gpu::dlssnr::config::Config`, whose choices' values are
+/// that field's number or code. `dlss5.ini` beside the settings file wins
+/// over them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DlssNr {
+    /// Whether it runs: 0 off, 1 on.
+    Enabled,
+    /// The model: 0 the runtime's default, 1 A (main), 2 B (fast).
+    Preset,
+    /// The look: 0 the model's default, 1 natural, 2 cinematic.
+    Style,
+    /// Overall strength, 0 to 2.
+    Intensity,
+    /// Local tone mapping strength, 0 to 2.
+    LocalTone,
+    /// Fine surface detail strength, 0 to 2.
+    LocalStructure,
+    /// NVIDIA's character mask: 0 off, 1 on.
+    AutoMask,
+    /// Detail strength on skin under the mask, 0 to 2; -1 follows the
+    /// local structure.
+    SkinStructure,
+    /// How the character mask meets a control mask: 0 none, 1 mean, 2
+    /// min, 3 max.
+    MaskBlend,
+    /// Passes on each frame, 1 or 2.
+    Passes,
+    /// How its picture replaces the title's: 0 direct, 1 mix, 2 ratio.
+    Blend,
+    /// The part of its picture mix and ratio keep, 0 to 1.
+    Mix,
+    /// The depth it is given: 0 the engine's, 1 inverted, 2 normal, 3 none.
+    Depth,
+    /// The motion vectors it is given: 0 the engine's, 1 inverted, 2 x
+    /// inverted, 3 y inverted, 4 zero, 5 none.
+    Mvec,
+    /// The part of the width, from the left, shown without it (0 none).
+    Split,
+}
+
+impl DlssNr {
+    /// The text of the runtime's default (`Config::default`), one of the
+    /// option's choices.
+    const fn layer_default(self) -> &'static str {
+        match self {
+            DlssNr::Enabled | DlssNr::Split => "off",
+            DlssNr::Preset => "B (fast)",
+            DlssNr::Style => "natural",
+            DlssNr::Intensity => "1.0",
+            DlssNr::LocalTone => "0.0",
+            DlssNr::LocalStructure => "0.8",
+            DlssNr::AutoMask => "on",
+            DlssNr::SkinStructure => "0.5",
+            DlssNr::MaskBlend => "min",
+            DlssNr::Passes => "1x",
+            DlssNr::Blend => "mix",
+            DlssNr::Mix => "0.6",
+            DlssNr::Depth | DlssNr::Mvec => "engine",
         }
     }
 }
@@ -317,6 +384,12 @@ const DENSITY_SCALE: &[Choice] = &[
     c("125%", 1.25),
     c("150%", 1.50),
 ];
+/// A DLSS 5 strength (1.0 the model's trained strength); every value
+/// LarpCity's menu offers, so its settings file reads the same here.
+const NR_STRENGTH: &[Choice] = &[
+    c("0.0", 0.0), c("0.2", 0.2), c("0.3", 0.3), c("0.4", 0.4), c("0.5", 0.5), c("0.6", 0.6), c("0.7", 0.7),
+    c("0.8", 0.8), c("0.9", 0.9), c("1.0", 1.0), c("1.25", 1.25), c("1.5", 1.5), c("2.0", 2.0),
+];
 
 const fn field(at: usize, kind: Kind) -> Target {
     Target::Field { at, kind }
@@ -473,6 +546,165 @@ pub const SETTINGS: &[Setting] = &[
         choices: &[c("off", 0.0), c("on", 1.0)],
         when: When::Now,
         env: Some("LARP_RR"),
+    },
+    Setting {
+        key: "dlss_nr",
+        page: Page::Picture,
+        label: "DLSS 5 Neural Rendering",
+        about: "Experimental. NVIDIA's neural rendering on each finished frame, HUD included, before frame generation. Needs nvngx_dlssnr.dll. F11 toggles.",
+        target: Target::DlssNr(DlssNr::Enabled),
+        choices: SWITCH,
+        when: When::Now,
+        env: Some("LARP_DLSS_NR"),
+    },
+    Setting {
+        key: "dlss_nr_preset",
+        page: Page::Picture,
+        label: "DLSS 5 preset",
+        about: "The model: B (fast) the light one, A (main) the full one at more GPU time, auto the runtime's choice. A change rebuilds DLSS 5.",
+        target: Target::DlssNr(DlssNr::Preset),
+        choices: &[c("B (fast)", 2.0), c("A (main)", 1.0), c("auto", 0.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "dlss_nr_style",
+        page: Page::Picture,
+        label: "DLSS 5 style",
+        about: "The look: standard (the model's default), natural (nearest the game's own colours) or cinematic. A change rebuilds DLSS 5.",
+        target: Target::DlssNr(DlssNr::Style),
+        choices: &[c("standard", 0.0), c("natural", 1.0), c("cinematic", 2.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "dlss_nr_intensity",
+        page: Page::Picture,
+        label: "DLSS 5 intensity",
+        about: "Overall strength, 0 to 2; 1.0 is the strength the model was trained for. A change rebuilds DLSS 5.",
+        target: Target::DlssNr(DlssNr::Intensity),
+        choices: NR_STRENGTH,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "dlss_nr_local_tone",
+        page: Page::Picture,
+        label: "DLSS 5 local tone",
+        about: "Local tone mapping, 0 to 2: more local contrast, and stronger colour, the higher it is; 0.0 keeps the game's grade. Pass 2 runs at 0.",
+        target: Target::DlssNr(DlssNr::LocalTone),
+        choices: NR_STRENGTH,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "dlss_nr_local_structure",
+        page: Page::Picture,
+        label: "DLSS 5 local structure",
+        about: "Fine surface detail DLSS 5 adds, 0 to 2; 1.0 is full detail. A change rebuilds DLSS 5.",
+        target: Target::DlssNr(DlssNr::LocalStructure),
+        choices: NR_STRENGTH,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "dlss_nr_auto_mask",
+        page: Page::Picture,
+        label: "DLSS 5 character mask",
+        about: "NVIDIA's built-in mask of people: skin then gets the skin structure strength instead of the local structure.",
+        target: Target::DlssNr(DlssNr::AutoMask),
+        choices: SWITCH,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "dlss_nr_skin_structure",
+        page: Page::Picture,
+        label: "DLSS 5 skin structure",
+        about: "Detail strength on skin while the character mask is on, 0 to 2; follow uses the local structure's.",
+        target: Target::DlssNr(DlssNr::SkinStructure),
+        choices: &[
+            c("follow", -1.0), c("0.0", 0.0), c("0.2", 0.2), c("0.3", 0.3), c("0.4", 0.4), c("0.5", 0.5), c("0.6", 0.6),
+            c("0.7", 0.7), c("0.8", 0.8), c("0.9", 0.9), c("1.0", 1.0), c("1.25", 1.25), c("1.5", 1.5), c("2.0", 2.0),
+        ],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "dlss_nr_mask_blend",
+        page: Page::Picture,
+        label: "DLSS 5 mask blend",
+        about: "How the character mask meets a control mask (control_mask_rgb in dlss5.ini): min, none, mean or max.",
+        target: Target::DlssNr(DlssNr::MaskBlend),
+        choices: &[c("min", 2.0), c("none", 0.0), c("mean", 1.0), c("max", 3.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "dlss_nr_passes",
+        page: Page::Picture,
+        label: "DLSS 5 passes",
+        about: "Passes on each frame: 2x about doubles DLSS 5's GPU time, and its second pass runs with local tone at 0.",
+        target: Target::DlssNr(DlssNr::Passes),
+        choices: &[c("1x", 1.0), c("2x", 2.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "dlss_nr_blend",
+        page: Page::Picture,
+        label: "DLSS 5 resolve blend",
+        about: "How DLSS 5's picture replaces the game's: direct (all of it), mix (by the mix amount) or ratio (by brightness, keeping highlights).",
+        target: Target::DlssNr(DlssNr::Blend),
+        choices: &[c("direct", 0.0), c("mix", 1.0), c("ratio", 2.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "dlss_nr_mix",
+        page: Page::Picture,
+        label: "DLSS 5 mix amount",
+        about: "How much of DLSS 5's picture mix and ratio keep, 0 to 1 (the rest is the game's own); direct does not use it.",
+        target: Target::DlssNr(DlssNr::Mix),
+        choices: &[
+            c("0.0", 0.0), c("0.2", 0.2), c("0.4", 0.4), c("0.5", 0.5), c("0.6", 0.6),
+            c("0.7", 0.7), c("0.8", 0.8), c("0.85", 0.85), c("0.9", 0.9), c("1.0", 1.0),
+        ],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "dlss_nr_depth",
+        page: Page::Picture,
+        label: "DLSS 5 depth guide",
+        about: "For testing: the depth DLSS 5 is given, the engine's (its own polarity), inverted, normal or none.",
+        target: Target::DlssNr(DlssNr::Depth),
+        choices: &[c("engine", 0.0), c("inverted", 1.0), c("normal", 2.0), c("off", 3.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "dlss_nr_mvec",
+        page: Page::Picture,
+        label: "DLSS 5 motion vectors",
+        about: "For testing: the motion vectors DLSS 5 is given, the engine's, inverted on both or one axis, zero or none.",
+        target: Target::DlssNr(DlssNr::Mvec),
+        choices: &[
+            c("engine", 0.0), c("invert", 1.0), c("invert_x", 2.0),
+            c("invert_y", 3.0), c("zero", 4.0), c("off", 5.0),
+        ],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "dlss_nr_split",
+        page: Page::Picture,
+        label: "DLSS 5 split compare",
+        about: "Side by side: the game's own picture on the left, DLSS 5's on the right, split this far across. Ctrl+F11 toggles 50%.",
+        target: Target::DlssNr(DlssNr::Split),
+        choices: &[c("off", 0.0), c("25%", 0.25), c("50%", 0.5), c("75%", 0.75)],
+        when: When::Now,
+        env: None,
     },
     Setting {
         key: "frame_generation",
@@ -858,6 +1090,21 @@ mod tests {
             assert_eq!(s.env, Some(format!("LARP_{}", key.to_ascii_uppercase()).as_str()), "{key}");
             assert!(s.about.starts_with("Experimental"), "{key}");
             assert!(lines(s.about, 74) <= 2, "{key}: {}", s.about);
+        }
+    }
+
+    /// The DLSS 5 options are the layer's own, change while the title runs, and show
+    /// whole in the menu: each help text in its two rows, each label before the value.
+    #[test]
+    fn the_dlss5_options_are_live_and_fit_the_menu() {
+        let nr: Vec<_> = SETTINGS.iter().filter(|s| matches!(s.target, Target::DlssNr(_))).collect();
+        assert_eq!(nr.len(), 15);
+        for s in nr {
+            assert_eq!(s.page, Page::Picture, "{}", s.key);
+            assert_eq!(s.when, When::Now, "{}", s.key);
+            assert!(!s.target.in_block(), "{}", s.key);
+            assert!(lines(s.about, 74) <= 2, "{}: {}", s.key, s.about);
+            assert!(s.label.chars().count() < 32, "{}", s.key);
         }
     }
 }

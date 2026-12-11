@@ -48,6 +48,14 @@
 //! ones carry the interface of the frame they lead up to, and no interface
 //! goes through the generation.
 //!
+//! DLSS 5 Neural Rendering (`crate::dlssnr`), where on, enhances the title's
+//! picture at its present before anything here reads it
+//! ([`neural_rendering`]): guided by the same copies of the frame's depth
+//! and motion vectors, on a list of ours run ahead of the others, into a
+//! picture of ours that frame generation and the present read in the
+//! title's place. With or without frame generation, every frame of the
+//! title's is enhanced once.
+//!
 //! A count asked for is taken at the title's next present ([`switch`]),
 //! the one point where nothing of ours is between two of its frames but
 //! what still waits to be shown of the last, which every present catches
@@ -498,7 +506,9 @@ struct InputCopies {
     made_for: [D3D12_RESOURCE_DESC; 2],
 }
 
-/// A frame's inputs, from its dispatch to its present.
+/// A frame's inputs, from its dispatch to its present. A clone shares the
+/// copies.
+#[derive(Clone)]
 struct Inputs {
     copies: Arc<InputCopies>,
     render: [u32; 2],
@@ -574,7 +584,7 @@ fn describe(texture: &ID3D12Resource) -> (D3D12_RESOURCE_DESC, (u64, u32, i32)) 
 }
 
 /// A texture of ours like `desc`, in `state`.
-fn texture(desc: &D3D12_RESOURCE_DESC, state: D3D12_RESOURCE_STATES) -> Option<ID3D12Resource> {
+pub(crate) fn texture(desc: &D3D12_RESOURCE_DESC, state: D3D12_RESOURCE_STATES) -> Option<ID3D12Resource> {
     let host = crate::host::host()?;
     let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
     let mut made: Option<ID3D12Resource> = None;
@@ -639,7 +649,7 @@ fn input_copies(depth: &ID3D12Resource, vectors: &ID3D12Resource) -> Option<Arc<
 /// `title_list`: the frame's depth and motion vectors are copied where the
 /// dispatch stands, and its camera is read.
 pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
-    if generated_each() == 0 && !crate::xefg::presents() {
+    if generated_each() == 0 && !crate::xefg::presents() && !crate::dlssnr::active() {
         return;
     }
     let _zone = larp_tracy::zone!("frame generation: copy the frame's inputs");
@@ -1316,14 +1326,17 @@ fn switch(
 
 /// The title presents `shown` (a title texture's host copy of `size`)
 /// with the planes `over` it, in a window of `window`; `format` is the
-/// swap chain's, which fits `shown`. True: its picture is shown by us,
-/// after the frames generated before it. False: the caller presents it as
-/// it always did (`plain`: it has to, the frame is read back at once), and
-/// nothing of ours waits to be shown.
+/// swap chain's, which fits `shown`. `enhanced`: DLSS 5's picture
+/// ([`neural_rendering`]), read in place of `shown`'s. True: its picture is
+/// shown by us, after the frames generated before it. False: the caller
+/// presents it as it always did (`plain`: it has to, the frame is read back
+/// at once), and nothing of ours waits to be shown.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn present(
     host: &Host,
     swap_chain: &IDXGISwapChain3,
     shown: &crate::resource::HostTexture,
+    enhanced: Option<&Arc<Enhanced>>,
     over: &[Over],
     size: [u32; 2],
     window: [u32; 2],
@@ -1346,7 +1359,9 @@ pub(crate) fn present(
                 drop_finished(&mut presenting);
             }
         }
-        return streamline_frame(host, swap_chain, shown, over, size, window, format, plain, target.1);
+        return streamline_frame(
+            host, swap_chain, shown, enhanced, over, size, window, format, plain, target.1,
+        );
     }
     // FSR, shown by the layer; Streamline's goes off first.
     if SL_EACH.load(Relaxed) != 0 {
@@ -1464,7 +1479,7 @@ pub(crate) fn present(
             }
             crate::barriers::record_textures(list, &read);
             list.ResourceBarrier(&[transition(&pictures.kept, PICTURE_REST, D3D12_RESOURCE_STATE_COPY_DEST)]);
-            list.CopyResource(&pictures.kept, &shown.texture);
+            list.CopyResource(&pictures.kept, enhanced.map_or(&shown.texture, |e| &e.texture));
             for ((ours, _), plane) in pictures.over.iter().zip(over) {
                 list.ResourceBarrier(&[transition(ours, OVER_REST, D3D12_RESOURCE_STATE_COPY_DEST)]);
                 list.CopyResource(ours, &plane.0.texture);
@@ -1516,7 +1531,12 @@ pub(crate) fn present(
         }
     });
     // What the list names, until it has run.
-    p.retire(Box::new((pictures.clone(), inputs.copies.clone(), feature.clone())));
+    p.retire(Box::new((
+        pictures.clone(),
+        inputs.copies.clone(),
+        feature.clone(),
+        enhanced.cloned(),
+    )));
     match made {
         Some(Some(new)) => {
             if let Some(old) = p.feature.replace(new) {
@@ -1634,6 +1654,7 @@ fn streamline_frame(
     host: &Host,
     swap_chain: &IDXGISwapChain3,
     shown: &crate::resource::HostTexture,
+    enhanced: Option<&Arc<Enhanced>>,
     _over: &[Over],
     size: [u32; 2],
     window: [u32; 2],
@@ -1756,22 +1777,39 @@ fn streamline_frame(
     let mut tagged = false;
     let ran = p.run(host, |list| {
         // SAFETY: an open list of ours; the title's picture read where its
-        // layout holds a copy's read or bracketed to where one does; our
-        // picture and input copies in their states of rest, left in them.
+        // layout holds a copy's read or bracketed to where one does; DLSS
+        // 5's in its state of rest, made readable by a draw where drawn
+        // from; our picture and input copies in their states of rest, left
+        // in them.
         unsafe {
             if let Some(kept) = &hudless {
                 if stretch {
                     let (read, unread) = crate::barriers::bracket(shown, crate::barriers::ACCESS_SHADER_RESOURCE);
                     crate::barriers::record_textures(list, &read);
+                    let from = enhanced.map_or(&shown.texture, |e| &e.texture);
+                    if enhanced.is_some() {
+                        list.ResourceBarrier(&[transition(
+                            from,
+                            ENHANCED_REST,
+                            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                        )]);
+                    }
                     list.ResourceBarrier(&[transition(kept, PICTURE_REST, D3D12_RESOURCE_STATE_RENDER_TARGET)]);
-                    crate::planes::record(host, list, kept, window, format, &shown.texture, format, false);
+                    crate::planes::record(host, list, kept, window, format, from, format, false);
                     list.ResourceBarrier(&[transition(kept, D3D12_RESOURCE_STATE_RENDER_TARGET, PICTURE_REST)]);
+                    if enhanced.is_some() {
+                        list.ResourceBarrier(&[transition(
+                            from,
+                            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                            ENHANCED_REST,
+                        )]);
+                    }
                     crate::barriers::record_textures(list, &unread);
                 } else {
                     let (read, unread) = crate::barriers::bracket(shown, crate::barriers::ACCESS_COPY_SOURCE);
                     crate::barriers::record_textures(list, &read);
                     list.ResourceBarrier(&[transition(kept, PICTURE_REST, D3D12_RESOURCE_STATE_COPY_DEST)]);
-                    list.CopyResource(kept, &shown.texture);
+                    list.CopyResource(kept, enhanced.map_or(&shown.texture, |e| &e.texture));
                     list.ResourceBarrier(&[transition(kept, D3D12_RESOURCE_STATE_COPY_DEST, PICTURE_REST)]);
                     crate::barriers::record_textures(list, &unread);
                 }
@@ -1798,7 +1836,7 @@ fn streamline_frame(
             }),
         );
     });
-    p.retire(Box::new((hudless.clone(), inputs.copies.clone())));
+    p.retire(Box::new((hudless.clone(), inputs.copies.clone(), enhanced.cloned())));
     if !ran || !tagged {
         return off(&mut earlier, &FAILED[Generator::Dlss.index()]);
     }
@@ -1935,9 +1973,145 @@ fn streamline_frame(
     false
 }
 
+/// DLSS 5 Neural Rendering's picture of a frame ([`neural_rendering`]): ours,
+/// of the title's picture's size and the swap chain's format, in
+/// [`ENHANCED_REST`] between the lists that use it, each of which holds a
+/// share until it has run.
+pub(crate) struct Enhanced {
+    pub(crate) texture: ID3D12Resource,
+    made_for: ([u32; 2], i32),
+}
+
+/// The state [`Enhanced`] pictures are in between the lists that use them:
+/// the one they are copied from, into the swap chain's buffer or ours.
+const ENHANCED_REST: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_COPY_SOURCE;
+
+static ENHANCED: Mutex<Vec<Arc<Enhanced>>> = Mutex::new(Vec::new());
+
+/// Our list for DLSS 5, run on the graphics queue ahead of frame
+/// generation's and the present's, which read what it writes.
+static NR_SIDE: Mutex<Option<Presenting>> = Mutex::new(None);
+
+/// An idle [`Enhanced`] picture of `size` and `format`, made where none is.
+fn enhanced_picture(size: [u32; 2], format: DXGI_FORMAT) -> Option<Arc<Enhanced>> {
+    let made_for = (size, format.0);
+    let mut pool = held(&ENHANCED);
+    let replace = match copy_slot(&pool, |e| e.made_for == made_for)? {
+        CopySlot::Reuse(index) => return Some(pool[index].clone()),
+        CopySlot::Replace(index) => Some(index),
+        CopySlot::New => None,
+    };
+    let desc = D3D12_RESOURCE_DESC {
+        Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+        Width: u64::from(size[0]),
+        Height: size[1],
+        DepthOrArraySize: 1,
+        MipLevels: 1,
+        Format: format,
+        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        Flags: D3D12_RESOURCE_FLAG_NONE,
+        ..Default::default()
+    };
+    let made = Arc::new(Enhanced {
+        texture: texture(&desc, ENHANCED_REST)?,
+        made_for,
+    });
+    if let Some(index) = replace {
+        pool[index] = made.clone();
+    } else {
+        pool.push(made.clone());
+    }
+    Some(made)
+}
+
+/// The inputs in `slot` for DLSS 5: left for frame generation, which takes
+/// them at the same present, where it runs (`generating`; a clone shares the
+/// copies), else taken, so a frame without a dispatch of its own is not
+/// guided by an earlier one's.
+fn inputs_for_nr<T: Clone>(slot: &mut Option<T>, generating: bool) -> Option<T> {
+    if generating { slot.clone() } else { slot.take() }
+}
+
+/// DLSS 5 Neural Rendering (`crate::dlssnr`) of `shown`, the title's picture
+/// of `size` in the swap chain's `format`, guided by the depth and motion
+/// vectors of the frame's upscaler dispatch where it had one: recorded on a
+/// list of ours run ahead of frame generation's and the present's, into a
+/// picture they read in `shown`'s place. `None`: `shown` is shown as it is
+/// (the frame DLSS 5's feature is made at, or a failure).
+pub(crate) fn neural_rendering(
+    host: &Host,
+    swap_chain: &IDXGISwapChain3,
+    shown: &crate::resource::HostTexture,
+    size: [u32; 2],
+    format: DXGI_FORMAT,
+) -> Option<Arc<Enhanced>> {
+    let _zone = larp_tracy::zone!("DLSS 5: neural rendering");
+    let generating = crate::xefg::presents() || wanted().1 != 0 || generated_each() != 0;
+    let inputs = inputs_for_nr(&mut held(&SUBMITTED), generating);
+    let enhanced = enhanced_picture(size, format)?;
+    let mut side = held(&NR_SIDE);
+    if side.is_none() {
+        *side = Presenting::new(host, swap_chain, (size, format));
+    }
+    let p = side.as_mut()?;
+    let mut applied = None;
+    let ran = p.run(host, |list| {
+        let guides = inputs.as_ref().map(|inputs| crate::dlssnr::Guides {
+            depth: &inputs.copies.depth,
+            vectors: &inputs.copies.vectors,
+            render: inputs.render,
+            vectors_size: inputs.vectors_size,
+            vectors_scale: inputs.vectors_scale,
+            depth_inverted: inputs.depth_inverted,
+            reset: inputs.reset,
+        });
+        // SAFETY: an open list of ours; the title's picture read by shaders,
+        // bracketed to where its layout holds that; DLSS 5's own picture and
+        // ours, and our input copies, in their states of rest, left in them.
+        unsafe {
+            let (read, unread) = crate::barriers::bracket(shown, crate::barriers::ACCESS_SHADER_RESOURCE);
+            crate::barriers::record_textures(list, &read);
+            applied = crate::dlssnr::apply(host, list, size, format, &shown.texture, None, guides.as_ref());
+            if let Some(applied) = &applied {
+                list.ResourceBarrier(&[
+                    transition(
+                        &applied.bare,
+                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    ),
+                    transition(&enhanced.texture, ENHANCED_REST, D3D12_RESOURCE_STATE_COPY_DEST),
+                ]);
+                list.CopyResource(&enhanced.texture, &applied.bare);
+                list.ResourceBarrier(&[
+                    transition(
+                        &applied.bare,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+                    ),
+                    transition(&enhanced.texture, D3D12_RESOURCE_STATE_COPY_DEST, ENHANCED_REST),
+                ]);
+            }
+            crate::barriers::record_textures(list, &unread);
+        }
+    });
+    let keep_alive = applied.map(|applied| applied.keep_alive);
+    let done = ran && keep_alive.is_some();
+    // What the list names, until it has run.
+    p.retire(Box::new((
+        keep_alive,
+        inputs.map(|inputs| inputs.copies),
+        enhanced.clone(),
+    )));
+    done.then_some(enhanced)
+}
+
 /// The swap chain's buffers are about to be made again: nothing of ours
 /// waits to be shown, and no list of ours that names a buffer still runs.
 pub(crate) fn before_resize() {
+    if let Some(p) = held(&NR_SIDE).as_ref() {
+        p.wait();
+    }
+    crate::dlssnr::before_resize();
     if crate::streamline::active() && SL_EACH.load(Relaxed) != 0 {
         // Off for the resize (DLSS-G presents on a thread of its own while
         // on); the next frame with inputs turns it on again.
@@ -2028,7 +2202,19 @@ pub(crate) fn report(frames: f64) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Arc, COPY_SLOTS, CopySlot, copy_slot};
+    use super::{Arc, COPY_SLOTS, CopySlot, copy_slot, inputs_for_nr};
+
+    #[test]
+    fn neural_rendering_leaves_the_inputs_for_frame_generation() {
+        // Generating: DLSS 5 reads them, and frame generation still finds them.
+        let mut slot = Some("frame 1");
+        assert_eq!(inputs_for_nr(&mut slot, true), Some("frame 1"));
+        assert_eq!(slot.take(), Some("frame 1"));
+        // Not: DLSS 5 takes them, so a later frame is not guided by them.
+        let mut slot = Some("frame 2");
+        assert_eq!(inputs_for_nr(&mut slot, false), Some("frame 2"));
+        assert_eq!(slot, None);
+    }
 
     #[test]
     fn input_copy_pool_uses_only_idle_slots() {

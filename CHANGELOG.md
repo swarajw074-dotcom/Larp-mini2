@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Added experimental DLSS 5 Neural Rendering (ported from `larpcity/larp` PR #3157):**
+  - Opt-in NGX Feature 18 (`nvngx_dlssnr.dll` `310.9.16.0`, never shipped or downloaded): official driver NGX on RTX 50, a local SHA-256-pinned openNR build on RTX 20/30/40. Off by default; startup probes availability, but NR features and render targets are allocated only after enabling it.
+  - Runs once per title frame at its present, on its own list ahead of frame generation, guided by the frame's engine depth and motion vectors (which DLSS, FSR and XeSS frame generation still get that present), so generated frames carry it; it also runs with frame generation off.
+  - `F10` → Picture has its options (on/off, preset, style, intensity, local tone, local structure, character mask, skin structure, mask blend, passes, resolve blend, mix amount, split compare, and depth and motion-vector guides for testing), live and saved in `settings.ini` as `dlss_nr_*` with the same keys and values as LarpCity's, so a LarpCity `settings.ini` reads the same.
+  - `LARP_DLSS_NR=1`, `dlss_nr = on` or `enabled = on` in `dlss5.ini` (beside `settings.ini`, hot-reloaded, for the options the menu does not have) turns it on; `F11` toggles it live, `Ctrl+F11` shows a split-screen comparison, and the `F9` HUD gains a `DLSS 5` row.
+  - No HUD-less capture yet: the HUD is part of the picture DLSS 5 sees.
+  - Polls live configuration while NR is off or stopped after an error, so ini edits can enable it or request a rebuild; F11 can retry a failed runtime initialization. Preserves the original contributors' attribution and conservative upstream defaults.
+
 ## 0.5.5 — Warm Pipeline Manifest, Red Smoke Compiler Fix, Ray Reconstruction Moiré Fix, 16:10, Languages & Launcher Polish
 
 > **First launch after upgrading (~5–7 min one-time, >92% cache preserved):** Fixing the `narrow_guarded_selects` shader compiler bug triggers a one-time CPU DXIL re-translation and recompiles only the ~5% of pipelines (`~5,520` of `107,356`) whose DXIL actually changed — **over 92% of your existing D3D12 pipeline blobs remain cached on disk**. Every launch after that uses the new **Warm Pipeline Manifest** (`warm-manifest-v1.bin`) and completes startup in **~10 seconds**.

@@ -1832,6 +1832,17 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam: 
                         let next = crate::vehicle::cycle_auto_center();
                         let _ = set_vehicle_auto_center_mode(next);
                     }
+                    // Only once DLSS 5 is loaded, so F11 stays free for
+                    // controls.ini otherwise: F11 turns it on or off,
+                    // Ctrl+F11 the side-by-side comparison.
+                    0x7A /* VK_F11 */ if crate::dlssnr::ready() => {
+                        // SAFETY: plain Win32 call.
+                        if unsafe { GetAsyncKeyState(0x11 /* VK_CONTROL */) } < 0 {
+                            crate::dlssnr::cycle_split();
+                        } else {
+                            crate::dlssnr::toggle();
+                        }
+                    }
                     0xDB /* '[' */ if crate::mouselook::captured() => {
                         let sens = crate::mouselook::adjust_sensitivity(1.0 / 1.15);
                         let _ = set_aim_sensitivity(sens);

@@ -30,7 +30,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use larp_game::hooks::SettingsManager;
-use larp_game::settings::{BLOCK_SIZE, Kind, SETTINGS, ScreenEffect, Setting, Target, When, size, size_of};
+use larp_game::settings::{BLOCK_SIZE, DlssNr, Kind, SETTINGS, ScreenEffect, Setting, Target, When, size, size_of};
 
 pub use menu::{
     BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, input,
@@ -218,13 +218,15 @@ fn env(s: &Setting) -> Option<(String, f64)> {
             "2" if s.target == Target::TextureDetail => Some(2.0),
             t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
         },
-        Target::RayReconstruction | Target::ScreenEffect(_) | Target::Hdr => {
+        Target::RayReconstruction | Target::ScreenEffect(_) | Target::Hdr | Target::DlssNr(DlssNr::Enabled) => {
             match text.trim().to_ascii_lowercase().as_str() {
                 "0" | "off" | "false" | "no" => Some(0.0),
                 "1" | "on" | "true" | "yes" => Some(1.0),
                 _ => None,
             }
         }
+        // No variable sets DLSS 5's other options (`dlss5.ini` tunes past the menu).
+        Target::DlssNr(_) => None,
         Target::DisplayMode => match text.trim().to_ascii_lowercase().as_str() {
             "windowed" | "window" | "0" => Some(0.0),
             "borderless" | "borderless-fullscreen" | "borderless_fullscreen" | "fullscreen" | "exclusive" | "1" => {
@@ -282,7 +284,35 @@ fn ours(target: Target, value: Option<f64>) {
         Target::Hdr => larp_gpu::hdr::ask_hdr(value.is_some_and(|v| v >= 0.5)),
         Target::CrowdDensity => crate::population::set_crowd(value.map(|v| v as f32)),
         Target::TrafficDensity => crate::population::set_traffic(value.map(|v| v as f32)),
+        Target::DlssNr(nr) => ask_dlss_nr(nr, value),
         Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale => {}
+    }
+}
+
+/// Gives DLSS 5 one of its options. Left at default (`None`), each takes
+/// the runtime's own (`dlssnr::config::Config::default`), which the menu's
+/// "default (...)" text is checked against (`tests`).
+fn ask_dlss_nr(nr: DlssNr, value: Option<f64>) {
+    use larp_gpu::dlssnr;
+    let d = dlssnr::config::Config::default();
+    let code = |default: u32| value.map_or(default, |v| v as u32);
+    let amount = |default: f32| value.unwrap_or(f64::from(default));
+    match nr {
+        DlssNr::Enabled => dlssnr::ask_enabled(value.map_or(d.enabled, |v| v >= 0.5)),
+        DlssNr::Preset => dlssnr::ask_preset(code(d.preset as u32)),
+        DlssNr::Style => dlssnr::ask_style(code(d.style as u32)),
+        DlssNr::Intensity => dlssnr::ask_intensity(amount(d.intensity)),
+        DlssNr::LocalTone => dlssnr::ask_local_tone(amount(d.local_tone)),
+        DlssNr::LocalStructure => dlssnr::ask_local_structure(amount(d.local_structure)),
+        DlssNr::AutoMask => dlssnr::ask_auto_mask(value.map_or(d.auto_mask, |v| v >= 0.5)),
+        DlssNr::SkinStructure => dlssnr::ask_skin_structure(amount(d.skin_structure)),
+        DlssNr::MaskBlend => dlssnr::ask_mask_blend(code(d.mask_blend as u32)),
+        DlssNr::Passes => dlssnr::ask_passes(code(d.passes)),
+        DlssNr::Blend => dlssnr::ask_blend_mode(code(d.blend_mode as u32)),
+        DlssNr::Mix => dlssnr::ask_mix_amount(amount(d.mix_amount)),
+        DlssNr::Depth => dlssnr::ask_depth_mode(code(d.depth_mode as u32)),
+        DlssNr::Mvec => dlssnr::ask_mvec_mode(code(d.mvec_mode as u32)),
+        DlssNr::Split => dlssnr::ask_compare_split(amount(d.compare_split)),
     }
 }
 
@@ -301,6 +331,7 @@ fn ours_status(target: Target) -> String {
         Target::Hdr => larp_gpu::hdr::status(),
         Target::CrowdDensity => crate::population::crowd_status(),
         Target::TrafficDensity => crate::population::traffic_status(),
+        Target::DlssNr(_) => larp_gpu::dlssnr::status(),
         Target::FirstPerson
         | Target::ScreenEffect(_)
         | Target::DrawScale
@@ -440,6 +471,8 @@ pub fn load(path: PathBuf) {
         };
         println!("resolution     the title's output size this run: {given}");
     }
+    // DLSS 5's own file (`dlss5.ini`) beside this one, read again as it changes.
+    larp_gpu::dlssnr::set_settings_path(&path);
     *state() = Some(State {
         path,
         file,
@@ -633,7 +666,8 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::Hdr
             | Target::DrawScale
             | Target::CrowdDensity
-            | Target::TrafficDensity => None,
+            | Target::TrafficDensity
+            | Target::DlssNr(_) => None,
         }
     }
 }
@@ -668,7 +702,8 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::Hdr
             | Target::DrawScale
             | Target::CrowdDensity
-            | Target::TrafficDensity => {}
+            | Target::TrafficDensity
+            | Target::DlssNr(_) => {}
         }
     }
 }
@@ -1216,5 +1251,61 @@ mod tests {
         *state() = None;
         larp_gpu::rr::ask(None);
         std::fs::remove_file(path).unwrap();
+    }
+
+    /// The runtime's own default of a DLSS 5 option, as its choices' number.
+    fn dlss_nr_runtime_default(nr: DlssNr) -> f64 {
+        let d = larp_gpu::dlssnr::config::Config::default();
+        match nr {
+            DlssNr::Enabled => f64::from(u8::from(d.enabled)),
+            DlssNr::Preset => f64::from(d.preset as u32),
+            DlssNr::Style => f64::from(d.style as u32),
+            DlssNr::Intensity => f64::from(d.intensity),
+            DlssNr::LocalTone => f64::from(d.local_tone),
+            DlssNr::LocalStructure => f64::from(d.local_structure),
+            DlssNr::AutoMask => f64::from(u8::from(d.auto_mask)),
+            DlssNr::SkinStructure => f64::from(d.skin_structure),
+            DlssNr::MaskBlend => f64::from(d.mask_blend as u32),
+            DlssNr::Passes => f64::from(d.passes),
+            DlssNr::Blend => f64::from(d.blend_mode as u32),
+            DlssNr::Mix => f64::from(d.mix_amount),
+            DlssNr::Depth => f64::from(d.depth_mode as u32),
+            DlssNr::Mvec => f64::from(d.mvec_mode as u32),
+            DlssNr::Split => f64::from(d.compare_split),
+        }
+    }
+
+    /// The menu shows "default (x)" for a DLSS 5 option left at default: x is
+    /// one of its choices, and the one DLSS 5 runs with.
+    #[test]
+    fn each_dlss5_menu_default_is_what_nr_runs_with() {
+        for s in SETTINGS {
+            let Target::DlssNr(nr) = s.target else { continue };
+            let shown = s.target.layer_default().unwrap();
+            let choice = s
+                .choices
+                .iter()
+                .find(|c| c.text == shown)
+                .unwrap_or_else(|| panic!("{}: default {shown:?} is none of its choices", s.key));
+            let runtime = dlss_nr_runtime_default(nr);
+            assert!((choice.value - runtime).abs() < 1e-4, "{}: menu {shown:?}, DLSS 5 runs {runtime}", s.key);
+        }
+    }
+
+    /// A value from the file or the menu reaches what DLSS 5 runs with, and
+    /// back at default it runs the runtime's default again.
+    #[test]
+    fn a_dlss5_value_reaches_nr_and_default_restores_it() {
+        let d = larp_gpu::dlssnr::config::Config::default();
+        ours(Target::DlssNr(DlssNr::Mix), Some(0.85));
+        ours(Target::DlssNr(DlssNr::SkinStructure), Some(2.0));
+        let now = larp_gpu::dlssnr::current();
+        assert!((now.mix_amount - 0.85).abs() < 1e-6);
+        assert!((now.skin_structure - 2.0).abs() < 1e-6);
+        ours(Target::DlssNr(DlssNr::Mix), None);
+        ours(Target::DlssNr(DlssNr::SkinStructure), None);
+        let now = larp_gpu::dlssnr::current();
+        assert!((now.mix_amount - d.mix_amount).abs() < 1e-6);
+        assert!((now.skin_structure - d.skin_structure).abs() < 1e-6);
     }
 }

@@ -9842,6 +9842,12 @@ impl Host {
         Ok(())
     }
 
+    /// The graphics queue's timestamp ticks a second.
+    pub(crate) fn graphics_timestamp_frequency(&self) -> Option<u64> {
+        // SAFETY: a plain query of our queue.
+        unsafe { self.queues[crate::queues::GRAPHICS].GetTimestampFrequency() }.ok()
+    }
+
     /// Sends `list`, a closed list of ours (the present's copy), as a
     /// flight ([`late`]): not waited for, settled with the
     /// others. The caller keeps the list and does not reset it before the
@@ -13746,7 +13752,7 @@ impl Host {
 
 /// The swap chain formats a presented texture can be copied into: its own
 /// family's.
-fn swap_format(format: DXGI_FORMAT) -> Option<DXGI_FORMAT> {
+pub(crate) fn swap_format(format: DXGI_FORMAT) -> Option<DXGI_FORMAT> {
     Some(match format.0 {
         27..=32 => DXGI_FORMAT_R8G8B8A8_UNORM,
         87 | 90 | 91 => DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -14471,10 +14477,31 @@ impl Host {
         let read_now = crate::capture::wanted(frame) || crate::capture::listed(frame);
         let laid: Vec<crate::dlssfg::Over> = over.iter().map(|plane| (plane.0, plane.1)).collect();
         let xefg = crate::xefg::presents();
-        if !xefg && crate::dlssfg::present(self, &p.swap_chain, shown, &laid, size, size, format, read_now) {
+        // DLSS 5 Neural Rendering: the picture enhanced ahead of frame
+        // generation and the copy below, which read it in the title's place.
+        crate::dlssnr::poll();
+        let enhanced = if read_now || !crate::dlssnr::active() {
+            None
+        } else {
+            crate::dlssfg::neural_rendering(self, &p.swap_chain, shown, size, format)
+        };
+        if !xefg
+            && crate::dlssfg::present(
+                self,
+                &p.swap_chain,
+                shown,
+                enhanced.as_ref(),
+                &laid,
+                size,
+                size,
+                format,
+                read_now,
+            )
+        {
             p.meter.frame(p.hwnd);
             return Some(false);
         }
+        let picture = enhanced.as_ref().map_or(texture, |enhanced| &enhanced.texture);
         // SAFETY: our swap chain, list and a live source texture.
         unsafe {
             let index = p.swap_chain.GetCurrentBackBufferIndex();
@@ -14523,9 +14550,12 @@ impl Host {
                 *state = next;
             };
             to(&mut state, D3D12_RESOURCE_STATE_COPY_DEST);
-            list.CopyResource(&back, texture);
+            list.CopyResource(&back, picture);
+            if let Some(enhanced) = &enhanced {
+                copy.hold(Box::new(enhanced.clone()));
+            }
             if xefg {
-                if let Some(inputs) = crate::xefg::tag(list, texture, D3D12_RESOURCE_STATE_COPY_SOURCE, [width, height]) {
+                if let Some(inputs) = crate::xefg::tag(list, picture, D3D12_RESOURCE_STATE_COPY_SOURCE, [width, height]) {
                     copy.hold(Box::new(inputs));
                 }
             }

@@ -423,6 +423,15 @@ fn dlss(hash: &str, image: &larp_loader::LoadedImage) -> Result<bool> {
         for line in larp_hle::dlssfg::prepare() {
             println!("dlss           {line}");
         }
+        // DLSS 5 Neural Rendering's runtime, looked for beside the title's
+        // data too (`data/<title>/settings.ini` three levels up).
+        let data_dir = larp_hle::runtime::title()
+            .settings_file()
+            .parent()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.parent())
+            .map(std::path::Path::to_path_buf);
+        println!("dlss 5         {}", larp_hle::dlssnr::prepare(data_dir.as_deref()));
     }
     Ok(hooked && dlss::rr_at_start() && larp_hle::rr::asked())
 }
