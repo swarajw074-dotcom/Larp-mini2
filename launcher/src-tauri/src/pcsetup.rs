@@ -98,6 +98,49 @@ fn parse_reg_value(text: &str, name: &str) -> Option<String> {
     })
 }
 
+const MMCSS_AUDIO_PROFILE: &str = r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Audio";
+
+/// Whether the Windows Multimedia Class Scheduler service is running.
+fn mmcss_running() -> Option<bool> {
+    let output = run(
+        "powershell.exe",
+        &[
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "$service = Get-Service -Name 'MMCSS' -ErrorAction SilentlyContinue; if ($null -eq $service) { 'missing' } else { [int]$service.Status }",
+        ],
+    )?;
+    parse_mmcss_state(&output)
+}
+
+fn parse_mmcss_state(text: &str) -> Option<bool> {
+    // ServiceControllerStatus is numeric, so this works on localized Windows.
+    match text.trim() {
+        "1" | "missing" => Some(false), // STOPPED or not installed
+        "4" => Some(true),              // RUNNING
+        _ => None,
+    }
+}
+
+/// Checks a registry key without changing the system.
+fn registry_key_exists(path: &str) -> Option<bool> {
+    let script = format!("Test-Path -LiteralPath 'Registry::{path}'");
+    let output = run(
+        "powershell.exe",
+        &["-NoProfile", "-NonInteractive", "-Command", &script],
+    )?;
+    parse_windows_bool(&output)
+}
+
+fn parse_windows_bool(output: &str) -> Option<bool> {
+    match output.trim() {
+        value if value.eq_ignore_ascii_case("true") => Some(true),
+        value if value.eq_ignore_ascii_case("false") => Some(false),
+        _ => None,
+    }
+}
+
 fn dword(data: &str) -> Option<u32> {
     u32::from_str_radix(data.trim().trim_start_matches("0x"), 16).ok()
 }
@@ -448,6 +491,37 @@ fn check_hags(facts: &Facts) -> Option<Check> {
     })
 }
 
+fn check_mmcss() -> Check {
+    let running = mmcss_running();
+    let audio_profile = registry_key_exists(MMCSS_AUDIO_PROFILE);
+    let mut problems = Vec::new();
+
+    if running == Some(false) {
+        problems.push("MMCSS is not running. Windows audio scheduling may be degraded and the game's XMA audio can crackle.");
+    }
+    if audio_profile == Some(false) {
+        problems.push("The Windows Multimedia Audio task profile is missing; a Windows tweak or debloater may have removed it.");
+    }
+
+    if !problems.is_empty() {
+        Check::new("mmcss", "Windows audio scheduling (MMCSS)", Status::Warn, problems.join(" "))
+    } else if running == Some(true) && audio_profile == Some(true) {
+        Check::new(
+            "mmcss",
+            "Windows audio scheduling (MMCSS)",
+            Status::Ok,
+            "MMCSS is running and the Windows Multimedia Audio task profile is present.",
+        )
+    } else {
+        Check::new(
+            "mmcss",
+            "Windows audio scheduling (MMCSS)",
+            Status::Info,
+            "Could not fully check the MMCSS service and Windows Multimedia Audio task profile.",
+        )
+    }
+}
+
 /// Files of the game dump whose absence the title asserts on.
 const GAME_FILES: &[(&str, &str)] = &[
     ("appdata0.rpf", "appdata0.rpf next to game_scarlett_master.exe"),
@@ -675,6 +749,7 @@ pub fn run_checks(config: &Config, root: &Path, console: &str, texture: &str) ->
     checks.extend(check_driver(&facts));
     checks.extend(check_preset(&facts, console, texture));
     checks.push(check_pagefile(&facts));
+    checks.push(check_mmcss());
     checks.extend(check_nvprofile(&facts, exe, root));
     checks.extend(check_gpu_preference(&facts, exe));
     checks.extend(check_hags(&facts));
@@ -906,6 +981,17 @@ mod tests {
         assert_eq!(dword("0x2"), Some(2));
         let text = "    F:\\Games\\vodka.exe    REG_SZ    GpuPreference=2;\r\n";
         assert_eq!(parse_reg_value(text, "F:\\Games\\vodka.exe").as_deref(), Some("GpuPreference=2;"));
+    }
+
+    #[test]
+    fn mmcss_health_output_is_parsed() {
+        assert_eq!(parse_mmcss_state("4\r\n"), Some(true));
+        assert_eq!(parse_mmcss_state("1\r\n"), Some(false));
+        assert_eq!(parse_mmcss_state("missing\r\n"), Some(false));
+        assert_eq!(parse_mmcss_state("2\r\n"), None);
+        assert_eq!(parse_windows_bool("True\r\n"), Some(true));
+        assert_eq!(parse_windows_bool("False\r\n"), Some(false));
+        assert_eq!(parse_windows_bool(""), None);
     }
 
     #[test]
