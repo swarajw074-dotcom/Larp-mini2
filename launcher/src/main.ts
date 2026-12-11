@@ -363,7 +363,9 @@ function setNotice(text?: unknown, error = false, actions?: NoticeAction[]): voi
 function refineFailureNotice(raw: string): { text: string; actions: NoticeAction[] } {
   const isPagefileOom = /os error 1455|virtual memory \/ pagefile|paging file is too small/i.test(raw)
   const isGpuReset = /0x887a000[567]|gpu driver reset|device removed/i.test(raw)
-  const isVramOrOom = !isPagefileOom && /0xc0000409|out of vram/i.test(raw)
+  // A VODKA panic also ends with 0xC0000409; the backend already names it (diagnose_panic), so don't relabel it as VRAM (#216).
+  const isInternalError = /internal VODKA error/i.test(raw)
+  const isVramOrOom = !isPagefileOom && !isInternalError && /0xc0000409|out of vram/i.test(raw)
   const missingFixes = setupChecks.filter(c => c.fix && c.id !== 'gpu' && c.id !== 'driver')
   const warnings = setupChecks.filter(c => (c.status === 'bad' || c.status === 'warn') && !c.fix)
 
