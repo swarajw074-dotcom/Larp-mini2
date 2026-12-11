@@ -278,14 +278,23 @@ pub(crate) fn on() -> bool {
     upscaler() != OWN
 }
 
-/// The DLSS render-to-output width ratio. Before the title sizes its targets,
-/// use the selected scale for samplers created during startup.
+/// The render-to-output width ratio while DLSS, FSR or XeSS answers (`None`
+/// with the title's own upscaler). Before the title sizes its targets, the
+/// selected scale, for samplers created during startup (`LARP_MIP_BIAS`).
 pub(crate) fn render_ratio() -> Option<f32> {
-    let selected = selection();
-    if upscaler_of(selected) != DLSS {
+    if NOT_USED.get().is_some() {
         return None;
     }
-    let measured = RENDER_RATIO.load(Relaxed);
+    ratio_of(selection(), RENDER_RATIO.load(Relaxed))
+}
+
+/// [`render_ratio`] for what is taken or asked (`selected`) and the ratio
+/// the title's targets were sized at (`measured`, an `f32`'s bits; 0 before
+/// they are).
+fn ratio_of(selected: u64, measured: u32) -> Option<f32> {
+    if upscaler_of(selected) == OWN {
+        return None;
+    }
     let ratio = f32::from_bits(if measured == 0 { selected as u32 } else { measured });
     (ratio.is_finite() && ratio > 0.0).then_some(ratio)
 }
@@ -296,7 +305,6 @@ pub fn resetting() {
     crate::slotfree::frame_reset();
     let asked = asked_for();
     let active = wanted() && NOT_USED.get().is_none() && upscaler_of(asked) != OWN;
-    crate::mip_bias::set_scale(active.then(|| f32::from_bits(asked as u32)));
     let was = TAKEN.swap(asked, Relaxed);
     if was != asked {
         RENDER_RATIO.store(0, Relaxed);
@@ -306,6 +314,9 @@ pub fn resetting() {
             "upscaler: the settings' choice taken at the title's frame reset"
         );
     }
+    // After what is taken: `LARP_MIP_BIAS` falls back to [`render_ratio`],
+    // which reads it.
+    crate::mip_bias::set_scale(active.then(|| f32::from_bits(asked as u32)));
 }
 
 /// DLSS or FSR answers in place of the title's own upscaler (for the
@@ -1840,5 +1851,24 @@ mod tests {
                 assert_eq!(perf_quality(width as f32 / output as f32), expected, "{output} at {scale}");
             }
         }
+    }
+
+    /// `LARP_MIP_BIAS`'s fallback: every upscaler of ours goes by the
+    /// selected scale until the title's targets are sized, then by theirs;
+    /// the title's own upscaler has none.
+    #[test]
+    fn render_ratio_falls_back_to_the_selected_scale() {
+        use super::{DLSS, FSR, OWN, UPSCALER_SHIFT, XESS, ratio_of};
+        let selected =
+            |upscaler: u32, scale: f32| u64::from(scale.to_bits()) | u64::from(upscaler) << UPSCALER_SHIFT;
+        let sized = 0.66875f32.to_bits();
+        for upscaler in [DLSS, FSR, XESS] {
+            assert_eq!(ratio_of(selected(upscaler, 2.0 / 3.0), 0), Some(2.0 / 3.0));
+            assert_eq!(ratio_of(selected(upscaler, 2.0 / 3.0), sized), Some(0.66875));
+            assert_eq!(ratio_of(selected(upscaler, 0.0), 0), None);
+            assert_eq!(ratio_of(selected(upscaler, f32::NAN), 0), None);
+        }
+        assert_eq!(ratio_of(selected(OWN, 2.0 / 3.0), 0), None);
+        assert_eq!(ratio_of(selected(OWN, 2.0 / 3.0), 0.5f32.to_bits()), None);
     }
 }
