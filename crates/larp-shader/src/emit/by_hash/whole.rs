@@ -49,6 +49,10 @@
     // CS_GenerateShadowMasks_HairOnly (0a5ecfee6b79e13b) at other offsets.
     (0xbc76_c37f_9fa3_672b, Rule::WaveWide),
     (0x12b0_005a_30bc_18a9, Rule::WaveWide),
+    // Affluentlizard via Frontier: coordinate the 32-lane halves of local-light tiles.
+    (0xf0c9_1b4d_2578_f5bf, Rule::WaveWide),
+    (0xeb9a_057a_81d1_8c42, Rule::WaveWide),
+    (0x2620_6188_6907_2a85, Rule::LanePairs),
     // CS_ProjDecalResolve_Vectorized (64 x 1 x 1: an 8 x 8 pixel tile). 0x398: s80 is the
     // number of lanes inside the target (`s_bcnt1_i32_b64` of EXEC after the bounds test).
     // Each round of the decal loop (0x1c30) takes the lowest decal of every lane's own mask

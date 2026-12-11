@@ -291,6 +291,13 @@ const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
 /// The title's quality levels (its enum table 0x146D70D18 also has
 /// Custom 4 and Special 5, which are not offered).
 const QUALITY: &[Choice] = &[c("low", 0.0), c("medium", 1.0), c("high", 2.0), c("ultra", 3.0)];
+/// [`QUALITY`] and the table's level 4 as `ultra+`, for the ray-tracing structures alone
+/// (`bvh_quality`). What 4 does there was not read here: larp-rt-ultra's guide (sov87) reads a
+/// case of its own for it in the title's code (the detailed meshes at full size for rays, 16 of
+/// 16 slices, wider build radii) and offers it the same way. More triangles in the structures
+/// are more in the positions' pool (`larp_gpu` `rt`: `LARP_RT_POSITIONS_MB`).
+const BVH_QUALITY: &[Choice] =
+    &[c("low", 0.0), c("medium", 1.0), c("high", 2.0), c("ultra", 3.0), c("ultra+", 4.0)];
 const DRAW_SCALE: &[Choice] = &[
     c("20%", 0.20),
     c("30%", 0.30),
