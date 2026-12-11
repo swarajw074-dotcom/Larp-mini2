@@ -98,10 +98,6 @@ fn parse_reg_value(text: &str, name: &str) -> Option<String> {
     })
 }
 
-fn dword(data: &str) -> Option<u32> {
-    u32::from_str_radix(data.trim().trim_start_matches("0x"), 16).ok()
-}
-
 /// Lower-case image names of the running processes.
 fn processes() -> Vec<String> {
     run("tasklist.exe", &["/FO", "CSV", "/NH"])
@@ -218,7 +214,6 @@ const MIN_NVIDIA_DRIVER: (u32, u32) = (572, 16);
 // ---------------------------------------------------------------------------
 
 const MEMORY_KEY: &str = r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management";
-const GRAPHICS_KEY: &str = r"HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
 const GPU_PREFS_KEY: &str = r"HKCU\Software\Microsoft\DirectX\UserGpuPreferences";
 
 /// How the pagefile is set, from the `PagingFiles` value.
@@ -436,16 +431,69 @@ fn check_gpu_preference(facts: &Facts, exe: &Path) -> Option<Check> {
     })
 }
 
+/// The `HwSchMode` value under `HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HwSchMode {
+    Set(u32),
+    /// The value is not there.
+    Missing,
+    /// The registry could not be read (issue #269: this used to show as Off).
+    Unreadable,
+}
+
+/// Read with the registry API rather than `reg.exe`, so a missing value and a
+/// failed read stay apart.
+#[cfg(windows)]
+fn hw_sch_mode() -> HwSchMode {
+    use windows::{
+        Win32::{
+            Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS},
+            System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW},
+        },
+        core::w,
+    };
+    let mut data = 0u32;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    // SAFETY: `data` and `size` are a DWORD and its size, as RRF_RT_REG_DWORD needs.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!(r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers"),
+            w!("HwSchMode"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut data).cast()),
+            Some(&mut size),
+        )
+    };
+    match status {
+        ERROR_SUCCESS => HwSchMode::Set(data),
+        ERROR_FILE_NOT_FOUND => HwSchMode::Missing,
+        _ => HwSchMode::Unreadable,
+    }
+}
+
+#[cfg(not(windows))]
+fn hw_sch_mode() -> HwSchMode {
+    HwSchMode::Unreadable
+}
+
 fn check_hags(facts: &Facts) -> Option<Check> {
     if facts.vendor != 0x10de {
         return None;
     }
+    Some(hags_check(hw_sch_mode()))
+}
+
+fn hags_check(mode: HwSchMode) -> Check {
     let title = "Hardware-accelerated GPU scheduling";
-    let mode = reg_value(GRAPHICS_KEY, "HwSchMode").and_then(|d| dword(&d));
-    Some(match mode {
-        Some(2) => Check::new("hags", title, Status::Ok, "On (needed for DLSS Frame Generation)."),
-        _ => Check::new("hags", title, Status::Warn, "Off: DLSS Frame Generation cannot run without it.").fix("Turn on", true, true),
-    })
+    match mode {
+        HwSchMode::Set(2) => Check::new("hags", title, Status::Ok, "On (needed for DLSS Frame Generation)."),
+        HwSchMode::Set(_) | HwSchMode::Missing => {
+            Check::new("hags", title, Status::Warn, "Off: DLSS Frame Generation cannot run without it.").fix("Turn on", true, true)
+        }
+        HwSchMode::Unreadable => Check::new("hags", title, Status::Info, "Could not be checked."),
+    }
 }
 
 /// Files of the game dump whose absence the title asserts on.
@@ -903,9 +951,33 @@ mod tests {
     fn reg_query_output_is_parsed() {
         let text = "\r\nHKEY_LOCAL_MACHINE\\SYSTEM\\...\\GraphicsDrivers\r\n    HwSchMode    REG_DWORD    0x2\r\n\r\n";
         assert_eq!(parse_reg_value(text, "HwSchMode").as_deref(), Some("0x2"));
-        assert_eq!(dword("0x2"), Some(2));
         let text = "    F:\\Games\\vodka.exe    REG_SZ    GpuPreference=2;\r\n";
         assert_eq!(parse_reg_value(text, "F:\\Games\\vodka.exe").as_deref(), Some("GpuPreference=2;"));
+    }
+
+    #[test]
+    fn hags_is_only_off_when_read_as_off() {
+        let on = hags_check(HwSchMode::Set(2));
+        assert_eq!((on.status, on.fix), (Status::Ok, None));
+        for off in [HwSchMode::Set(1), HwSchMode::Set(0), HwSchMode::Missing] {
+            let check = hags_check(off);
+            assert_eq!((check.status, check.fix), (Status::Warn, Some("Turn on")), "{off:?}");
+        }
+        // Issue #269: a failed read is no reason to offer an admin fix and a restart.
+        let unknown = hags_check(HwSchMode::Unreadable);
+        assert_eq!((unknown.status, unknown.fix), (Status::Info, None));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn hags_registry_read_matches_reg_exe() {
+        let api = hw_sch_mode();
+        let reg = reg_value(r"HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode")
+            .and_then(|d| u32::from_str_radix(d.trim_start_matches("0x"), 16).ok());
+        match reg {
+            Some(mode) => assert_eq!(api, HwSchMode::Set(mode)),
+            None => assert_ne!(api, HwSchMode::Unreadable, "the GraphicsDrivers key is on every Windows"),
+        }
     }
 
     #[test]
