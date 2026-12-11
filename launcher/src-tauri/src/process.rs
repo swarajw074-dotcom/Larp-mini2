@@ -118,6 +118,35 @@ fn warn_foreign_shaders(config: &Config, root: &Path, output: &mut Output) {
     ));
 }
 
+/// Whether TrueKeys (github.com/FiveNine/truekeys, an input mod) is installed in
+/// `game_dir`. Its installer renames the game's FidelityFX loader to
+/// `amd_fidelityfx_loader_xbox_original.dll` and adds `truekeys.ini`; an
+/// uninstall puts the loader back but leaves `truekeys.ini`, so both are needed.
+fn truekeys_installed(game_dir: &Path) -> bool {
+    !game_dir.as_os_str().is_empty()
+        && game_dir.join("amd_fidelityfx_loader_xbox_original.dll").is_file()
+        && game_dir.join("truekeys.ini").is_file()
+}
+
+/// Whether to set `LARP_MOUSE_RAW_THREAD=0`: TrueKeys reads raw mouse input
+/// (`WM_INPUT`) on the game window, which VODKA's own raw-input thread takes
+/// away from it since v0.5.3 (#250, #305). A value the user set is kept.
+fn truekeys_needs_window_raw_input(game_dir: &Path, user_value: Option<&std::ffi::OsStr>) -> bool {
+    user_value.is_none() && truekeys_installed(game_dir)
+}
+
+/// With TrueKeys installed, VODKA registers raw mouse input on the game window
+/// (its pre-v0.5.3 path) so TrueKeys' camera gets the input too.
+fn truekeys_compat(child: &mut Command, game_dir: &Path, output: &mut Output) {
+    let user_value = std::env::var_os("LARP_MOUSE_RAW_THREAD");
+    if truekeys_needs_window_raw_input(game_dir, user_value.as_deref()) {
+        child.env("LARP_MOUSE_RAW_THREAD", "0");
+        output.note(
+            "TrueKeys found in the game folder: raw mouse input goes through the game window (LARP_MOUSE_RAW_THREAD=0) so its camera works.",
+        );
+    }
+}
+
 /// Silently ensures the NVIDIA driver shader-heap profile is registered for
 /// `vodka.exe` before launching Play; prompts UAC once only when exit code 2
 /// indicates the profile needs administrator privileges to be created/updated.
@@ -725,6 +754,7 @@ impl Runner {
             Kind::Play => {
                 warn_foreign_shaders(config, root, output);
                 ensure_nvprofile(&config.paths.larp_exe, root, output);
+                truekeys_compat(&mut first, &config.paths.game_dir, output);
             }
             Kind::Shaders => {
                 warn_foreign_shaders(config, root, output);
@@ -1039,6 +1069,21 @@ fn diagnose_cpp_exception(kind: Kind, crash_tail: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn truekeys_gets_raw_mouse_on_the_game_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path();
+        assert!(!truekeys_needs_window_raw_input(game, None));
+        // An uninstalled TrueKeys leaves only its ini.
+        fs::write(game.join("truekeys.ini"), "").unwrap();
+        assert!(!truekeys_needs_window_raw_input(game, None));
+        fs::write(game.join("amd_fidelityfx_loader_xbox_original.dll"), "").unwrap();
+        assert!(truekeys_needs_window_raw_input(game, None));
+        // The user's own LARP_MOUSE_RAW_THREAD wins.
+        assert!(!truekeys_needs_window_raw_input(game, Some("1".as_ref())));
+        assert!(!truekeys_needs_window_raw_input(Path::new(""), None));
+    }
 
     #[test]
     fn cpp_exceptions_show_what_was_thrown() {
