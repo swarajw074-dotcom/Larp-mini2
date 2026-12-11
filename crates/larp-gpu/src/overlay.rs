@@ -21,6 +21,18 @@ pub mod perf;
 use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+/// The launcher selects Russian explicitly for the child process. Without
+/// that selection, the overlay uses its original English labels.
+pub fn russian() -> bool {
+    static RUSSIAN: OnceLock<bool> = OnceLock::new();
+    *RUSSIAN.get_or_init(|| std::env::var("LARP_OVERLAY_LANGUAGE").as_deref() == Ok("ru"))
+}
+
+/// Select an overlay string without consulting the game's own locale.
+pub fn text<'a>(english: &'a str, russian_text: &'a str) -> &'a str {
+    if russian() { russian_text } else { english }
+}
+
 /// The colour of a span of text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {

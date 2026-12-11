@@ -225,10 +225,11 @@ pub fn texture_drop_placed() {
 
 /// The texture detail's line for the menu: empty when it takes effect.
 pub fn texture_drop_status() -> String {
+    use crate::overlay::text as tr;
     if TEXTURE_DROP_PLACED.load(Relaxed) {
         String::new()
     } else {
-        "not in effect: the title's band choice is not the layer's on this build".to_owned()
+        tr("not in effect: the title's band choice is not the layer's on this build", "Недоступно в этой версии игры.").to_owned()
     }
 }
 

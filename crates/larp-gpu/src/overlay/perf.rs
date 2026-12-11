@@ -619,6 +619,28 @@ mod sampler {
     /// A pool with less than this on the card has no row of its own.
     const ROW_LEAST: u64 = 64 << 20;
 
+    fn pool_name(pool: Pool) -> &'static str {
+        if !super::super::russian() {
+            return pool.name();
+        }
+        match pool {
+            Pool::Streamed => "Потоковые текстуры",
+            Pool::Textures => "Объекты текстур",
+            Pool::Copies => "Копии памяти игры",
+            Pool::FedHeap => "Куча ресурсов игры",
+            Pool::Geometry => "Геометрия",
+            Pool::RayTracing => "Трассировка лучей",
+            Pool::Bind => "Таблицы привязок",
+            Pool::FrameGen => "Генерация кадров",
+            Pool::Sharpen => "Резкость",
+            Pool::RayReconstruction => "Ray Reconstruction",
+            Pool::Upload => "Загрузка на GPU",
+            Pool::ReadBack => "Чтение с GPU",
+            Pool::Diagnostics => "Диагностика",
+            Pool::AliasPool => "Общая куча",
+        }
+    }
+
     /// The card's memory by the layer's pools, under the `VRAM` row: a bar
     /// of the pools and the free space of the layer's heaps stacked,
     /// largest first, and the memory no pool names after them, on a scale
@@ -633,9 +655,9 @@ mod sampler {
         let unnamed_c = super::super::unnamed_rgb();
         let a = crate::hostmem::now();
         let mut parts: Vec<(&str, u64, [u8; 3])> =
-            a.largest(Place::Card).into_iter().map(|(p, bytes)| (p.name(), bytes, colour(p))).collect();
+            a.largest(Place::Card).into_iter().map(|(p, bytes)| (pool_name(p), bytes, colour(p))).collect();
         if a.free[Place::Card as usize] > 0 {
-            parts.push(("heaps' free space", a.free[Place::Card as usize], free));
+            parts.push((super::super::text("heaps' free space", "Свободно в кучах"), a.free[Place::Card as usize], free));
         }
         parts.sort_by_key(|&(_, bytes, _)| std::cmp::Reverse(bytes));
         let named = a.total(Place::Card);
@@ -650,12 +672,12 @@ mod sampler {
         rows.push(meter(stacked, Some(share(budget)), 4));
         if unnamed > 0 {
             let at = parts.iter().position(|p| p.1 < unnamed).unwrap_or(parts.len());
-            parts.insert(at, ("named by no pool", unnamed, unnamed_c));
+            parts.insert(at, (super::super::text("named by no pool", "Без категории"), unnamed, unnamed_c));
         }
         let small: u64 = parts.iter().filter(|p| p.1 < ROW_LEAST).map(|p| p.1).sum();
         parts.retain(|p| p.1 >= ROW_LEAST);
         if small > 0 {
-            parts.push(("the smaller ones", small, other));
+            parts.push((super::super::text("the smaller ones", "Прочее"), small, other));
         }
         for (name, bytes, c) in parts {
             // The remainder's name in the panel's dim tone: its colour is
@@ -743,24 +765,24 @@ mod sampler {
             if let Some([one, tenth, longest]) = super::frame_lows(self.minute.iter().copied()) {
                 rows.push(line("1% low", rate_and_time(one), Tone::Value));
                 rows.push(line("0.1% low", rate_and_time(tenth), Tone::Value));
-                rows.push(line("longest", rate_and_time(longest), Tone::Dim));
+                rows.push(line(super::super::text("longest", "Макс."), rate_and_time(longest), Tone::Dim));
             } else {
-                for label in ["1% low", "0.1% low", "longest"] {
+                for label in ["1% low", "0.1% low", super::super::text("longest", "Макс.")] {
                     rows.push(line(label, "-", Tone::Dim));
                 }
             }
             // The card's last second, from the frame line.
             let [busy, copied] = [&BUSY, &COPIED].map(|v| f32::from_bits(v.load(Ordering::Relaxed)));
             if !busy.is_nan() {
-                rows.push(line("GPU", format!("{busy:.0}%  {copied:.0} MB/frame"), Tone::Value));
+                rows.push(line("GPU", format!("{busy:.0}%  {copied:.0} {}", super::super::text("MB/frame", "MB/кадр")), Tone::Value));
             }
             // The processors: this process's share of all of them, and the
             // whole PC's (near 100% the PC is the limit, not the card).
             if let Some((own, pc, busiest)) = super::cpu_percent() {
                 let tone = if pc >= 90.0 { Tone::Fixed } else { Tone::Value };
-                rows.push(line("CPU", format!("{own:.0}%  PC {pc:.0}%"), tone));
+                rows.push(line("CPU", format!("{own:.0}%  {} {pc:.0}%", super::super::text("PC", "ПК")), tone));
                 let tone = if busiest >= 90.0 { Tone::Fixed } else { Tone::Value };
-                rows.push(line("busiest thread", format!("{busiest:.0}%"), tone));
+                rows.push(line(super::super::text("busiest thread", "Пиковый поток"), format!("{busiest:.0}%"), tone));
             }
             // Memory: the process's private memory in the PC's physical
             // memory (`crate::host::private_resident`); the card's own memory in
@@ -775,16 +797,20 @@ mod sampler {
                 rows.push(line("VRAM", format!("{:.1} / {:.1} / {:.1} GB", gb(g[0][1]), gb(target), gb(g[0][0])), over(g[0])));
                 memory(&mut rows, g[0][0], g[0][1]);
                 if g[1][1] >= 1 << 29 {
-                    rows.push(line("shared", format!("{:.1} / {:.1} GB", gb(g[1][1]), gb(g[1][0])), over(g[1])));
+                    rows.push(line(super::super::text("shared", "Общая"), format!("{:.1} / {:.1} GB", gb(g[1][1]), gb(g[1][0])), over(g[1])));
                 }
             }
             // Host pipelines made and loaded so far; and, while any is being
             // made, those being made now and those queued behind them (the
             // queue's count holds both).
             let [made, loaded, making, waiting] = crate::pipeline::host_counts();
-            rows.push(line("pipelines", format!("{}", made + loaded), Tone::Value));
+            rows.push(line(super::super::text("pipelines", "Конвейеры"), format!("{}", made + loaded), Tone::Value));
             if waiting > 0 {
-                rows.push(line("compiling", format!("{making} now, {} queued", waiting.saturating_sub(making)), Tone::Fixed));
+                rows.push(line(super::super::text("compiling", "Компиляция"), if super::super::russian() {
+                    format!("{making} + {} в очереди", waiting.saturating_sub(making))
+                } else {
+                    format!("{making} now, {} queued", waiting.saturating_sub(making))
+                }, Tone::Fixed));
             }
             Panel { columns: COLUMNS, rows }
         }

@@ -15482,13 +15482,14 @@ pub fn ask_display_mode(borderless: bool) {
 
 /// Current live window mode string for the in-game settings menu.
 pub fn display_mode_status() -> String {
+    use crate::overlay::text as tr;
     if SHOWN_IN.load(Ordering::Acquire) == 0 {
         return String::new();
     }
     if WINDOWED.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
-        "now: borderless fullscreen".to_owned()
+        tr("now: borderless fullscreen", "Сейчас: без рамки").to_owned()
     } else {
-        "now: windowed".to_owned()
+        tr("now: windowed", "Сейчас: в окне").to_owned()
     }
 }
 
