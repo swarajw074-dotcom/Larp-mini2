@@ -908,7 +908,17 @@ function renderResolutionSelectHtml(id: string): string {
   const current = config.launch.resolution
   const opts: [string, string][] = [
     ['default', defaultResolutionLabel()],
-    ...choices.map(c => [c, formatChoiceLabel(c)] as [string, string]),
+    ...choices.map(
+      c =>
+        [
+          c,
+          // The two modes a 4 GB card cannot afford say so where they are
+          // chosen (`larp_game`'s upscaler-mode description has the figures).
+          isLowVram(hardware?.vramBytes) && (c === 'quality' || c === 'ultra quality')
+            ? `${formatChoiceLabel(c)} (more VRAM than 4 GB)`
+            : formatChoiceLabel(c),
+        ] as [string, string],
+    ),
   ]
   return `
     <div class="select-wrap">
@@ -1240,7 +1250,11 @@ function renderMfgBannerOnPlay(): string {
         <span class="dot warn"></span>
         <span>
           <strong>Unlock Native DLSS Frame Generation</strong>
-          <span class="mfg-inline-sub">Install Streamline + built-in MFG-Unlocker (RTX 20/30/40) — much cleaner than FSR FG.</span>
+          <span class="mfg-inline-sub">Install Streamline + built-in MFG-Unlocker (RTX 20/30/40) — much cleaner than FSR FG. Frame generation is off until this is installed, whatever the Frame generation buttons above say.${
+            isLowVram(hardware?.vramBytes)
+              ? ' On this card it also keeps DLSS at Performance, not Quality: Quality is 78% more pixels on a 4 GB card.'
+              : ''
+          }</span>
         </span>
       </div>
       <div class="mfg-inline-actions">
@@ -3317,31 +3331,36 @@ function handleLaunchInput(target: HTMLInputElement | HTMLSelectElement, key: ke
 
 function applyBestPreset(): void {
   const nvidia = isNvidiaGpu()
+  // Quality is the right mode on a card with room. On a 4 GB card it is not:
+  // quality draws two thirds of the output per side (1280x720 at 1080p)
+  // against performance's half (960x540), about 78% more pixels, and it is
+  // the mode a 4 GB card pages to system RAM on (`larp_game`'s upscaler-mode
+  // description). The 4 GB profile's own mode wins where the card takes it,
+  // so installing frame generation does not quietly undo the profile.
+  const low = isLowVram(hardware?.vramBytes)
+  const mode = low ? 'performance' : 'quality'
+  const generator = nvidia ? 'dlss' : 'fsr'
   if (nvidia) {
     config.launch.useMfgUnlocker = true
     void saveConfig('MFG-Unlocker: On').catch(() => undefined)
-    pendingSettingWrites.upscaler = 'dlss'
-    pendingSettingWrites.upscaler_mode = 'quality'
-    pendingSettingWrites.frame_generation = '2x'
-    pendingSettingWrites.frame_generator = 'dlss'
-    pendingSettingWrites.reflex = 'on'
-    values.upscaler = 'dlss'
-    values.upscaler_mode = 'quality'
-    values.frame_generation = '2x'
-    values.frame_generator = 'dlss'
-    values.reflex = 'on'
-    void flushSettingWrites('DLSS Quality + DLSS FG 2× + Reflex')
-  } else {
-    pendingSettingWrites.upscaler = 'fsr'
-    pendingSettingWrites.upscaler_mode = 'quality'
-    pendingSettingWrites.frame_generation = '2x'
-    pendingSettingWrites.frame_generator = 'fsr'
-    values.upscaler = 'fsr'
-    values.upscaler_mode = 'quality'
-    values.frame_generation = '2x'
-    values.frame_generator = 'fsr'
-    void flushSettingWrites('FSR Quality + FSR FG 2×')
   }
+  pendingSettingWrites.upscaler = generator
+  pendingSettingWrites.upscaler_mode = mode
+  pendingSettingWrites.frame_generation = '2x'
+  pendingSettingWrites.frame_generator = generator
+  values.upscaler = generator
+  values.upscaler_mode = mode
+  values.frame_generation = '2x'
+  values.frame_generator = generator
+  if (nvidia) {
+    pendingSettingWrites.reflex = 'on'
+    values.reflex = 'on'
+  }
+  void flushSettingWrites(
+    `${nvidia ? 'DLSS' : 'FSR'} ${mode === 'performance' ? 'Performance' : 'Quality'} + ${
+      nvidia ? 'DLSS' : 'FSR'
+    } FG 2×${nvidia ? ' + Reflex' : ''}`,
+  )
   refreshSettingsViewPreservingFocus()
 }
 

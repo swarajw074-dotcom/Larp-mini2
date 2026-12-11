@@ -28,6 +28,13 @@
   (`LOW_VRAM_PLAN`), with the launcher's copies checked against it. The streamer's upgrades a
   frame are deliberately *not* cut: fewer of them makes textures arrive late and stay coarse,
   which is the other complaint a small card gets.
+- **"Install & Unlock" no longer quietly un-does the profile.** It applied a whole preset with
+  `upscaler_mode = quality`, which on a 4 GB card is 1280×720 at 1080p instead of 960×540 —
+  about 78% more pixels, in the mode the card pages to system RAM on. The preset now keeps
+  Performance on a 4 GB card, and the upscaler-mode list says which modes want more than 4 GB.
+- **Frame generation says when it cannot work.** With Frame generation set to 2× and no
+  Streamline installed, nothing was generated and nothing said so: the install bar now says
+  frame generation is off until it is installed, and the Play screen reflects it.
 - **Ticking nothing no longer turns the profile off.** The launcher used to pass
   `LARP_LOW_VRAM=0` whenever its 4 GB box was unticked, which overrode the layer's own reading
   of the card's size: a card that never pressed *Apply* got nothing. Unticked now means `auto`,
