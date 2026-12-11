@@ -73,9 +73,9 @@ pub(crate) fn forget_buttons() {
     LATCHED.store(0, Relaxed);
 }
 
-/// A mouse message from the window's loop. Returns whether it was a button's.
-pub(crate) fn note_button(message: u32, wparam: usize) -> bool {
-    let (vk, held) = match message {
+/// A mouse button's message: its virtual key and whether it went down.
+fn button_message(message: u32, wparam: usize) -> Option<(u8, bool)> {
+    Some(match message {
         wm::WM_LBUTTONDOWN => (1u8, true),
         wm::WM_LBUTTONUP => (1u8, false),
         wm::WM_RBUTTONDOWN => (2, true),
@@ -87,7 +87,14 @@ pub(crate) fn note_button(message: u32, wparam: usize) -> bool {
             let which = ((wparam >> 16) & 0xffff) as u16;
             (if which == 2 { 6 } else { 5 }, message == wm::WM_XBUTTONDOWN)
         }
-        _ => return false,
+        _ => return None,
+    })
+}
+
+/// A mouse message from the window's loop. Returns whether it was a button's.
+pub(crate) fn note_button(message: u32, wparam: usize) -> bool {
+    let Some((vk, held)) = button_message(message, wparam) else {
+        return false;
     };
     if held {
         LATCHED.fetch_or(1 << vk, Relaxed);
@@ -1511,7 +1518,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
         SWALLOWED.store(physical, Relaxed);
         forget_buttons();
     }
-    let swallowed = SWALLOWED.fetch_and(physical, Relaxed) & physical;
+    let swallowed = (SWALLOWED.fetch_and(physical, Relaxed) | FOCUS_CLICK.load(Relaxed)) & physical;
     let ui_pad = super::menumouse::pad(ui, physical);
     let now = Instant::now();
     static START: OnceLock<Instant> = OnceLock::new();
@@ -1757,6 +1764,38 @@ fn lock_sprint() -> MutexGuard<'static, Sprint> {
 static UI_WAS_ON: AtomicBool = AtomicBool::new(false);
 /// Mouse buttons held since a menu let the mouse go: ignored until let go.
 static SWALLOWED: AtomicU32 = AtomicU32::new(0);
+/// A click is bringing the window to the front (`WM_MOUSEACTIVATE`): the
+/// next button-down is that click's.
+static ACTIVATING: AtomicBool = AtomicBool::new(false);
+/// The buttons whose press brought the window to the front, a bit per
+/// virtual key: ignored until their button-up message.
+static FOCUS_CLICK: AtomicU32 = AtomicU32::new(0);
+
+/// Whether this message belongs to a click that only brought the window to
+/// the front: neither the title's menus (where a click is A) nor the
+/// bindings see it, so tabbing back in with the mouse presses nothing. The
+/// window still gets the message.
+fn focus_click(message: u32, wparam: usize) -> bool {
+    match message {
+        wm::WM_MOUSEACTIVATE => {
+            ACTIVATING.store(true, Relaxed);
+            false
+        }
+        wm::WM_KILLFOCUS => {
+            ACTIVATING.store(false, Relaxed);
+            FOCUS_CLICK.store(0, Relaxed);
+            false
+        }
+        _ => match button_message(message, wparam) {
+            Some((vk, true)) if ACTIVATING.swap(false, Relaxed) => {
+                FOCUS_CLICK.fetch_or(1 << vk, Relaxed);
+                true
+            }
+            Some((vk, false)) => FOCUS_CLICK.fetch_and(!(1 << vk), Relaxed) & (1 << vk) != 0,
+            _ => false,
+        },
+    }
+}
 
 /// The windows' message handler (`larp_gpu::on_window_input`): mouse
 /// buttons and the wheel noted, the buttons forgotten with the focus, and
@@ -1764,6 +1803,9 @@ static SWALLOWED: AtomicU32 = AtomicU32::new(0);
 /// message but a hidden cursor's goes on to the window as before.
 pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lparam: isize) -> Option<isize> {
     if !enabled() {
+        return None;
+    }
+    if focus_click(message, wparam) {
         return None;
     }
     // Capture Mouse1..Mouse5 clicks while `F10 -> Controls` is listening for a rebind.
@@ -1867,6 +1909,33 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_click_that_brings_the_window_to_the_front_presses_nothing() {
+        ACTIVATING.store(false, Relaxed);
+        FOCUS_CLICK.store(0, Relaxed);
+        // The activating click: its down and its up are not seen.
+        assert!(!focus_click(wm::WM_MOUSEACTIVATE, 0));
+        assert!(focus_click(wm::WM_LBUTTONDOWN, 0));
+        assert_eq!(FOCUS_CLICK.load(Relaxed), 1 << 1);
+        assert!(focus_click(wm::WM_LBUTTONUP, 0));
+        assert_eq!(FOCUS_CLICK.load(Relaxed), 0);
+        // The next click, in the window already in front, is a click.
+        assert!(!focus_click(wm::WM_LBUTTONDOWN, 0));
+        assert!(!focus_click(wm::WM_LBUTTONUP, 0));
+        // Mouse5 (XBUTTON2) activating, then the focus lost before its up:
+        // nothing stays ignored, and no later click is taken for it.
+        assert!(!focus_click(wm::WM_MOUSEACTIVATE, 0));
+        assert!(focus_click(wm::WM_XBUTTONDOWN, 2 << 16));
+        assert_eq!(FOCUS_CLICK.load(Relaxed), 1 << 6);
+        assert!(!focus_click(wm::WM_KILLFOCUS, 0));
+        assert_eq!(FOCUS_CLICK.load(Relaxed), 0);
+        assert!(!focus_click(wm::WM_RBUTTONDOWN, 0));
+        // A focus lost between the activation and its click: no click is eaten.
+        assert!(!focus_click(wm::WM_MOUSEACTIVATE, 0));
+        assert!(!focus_click(wm::WM_KILLFOCUS, 0));
+        assert!(!focus_click(wm::WM_LBUTTONDOWN, 0));
+    }
 
     fn ks(vk: u8) -> KeyState {
         KeyState { virtual_key: vk, ..Default::default() }

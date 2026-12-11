@@ -885,6 +885,11 @@ impl State {
             None if HOST_PAD_USED.load(Ordering::Relaxed) => PadState::default(),
             None => fallback(&keys),
         };
+        // While the title is held at its menu for the pipelines (`held_at_menu`)
+        // the mouse is held too: `mnk` reads its buttons from the host, not from
+        // the keys cleared there, and on the title's menus a click is its A, so
+        // one click started the world with most pipelines still to make.
+        let typed = if larp_gpu::pipeline::holding_input() { PadState::default() } else { typed };
         if !pad.pressed() && (!keys.is_empty() || typed.pressed()) {
             note_input(LastInput::KeyboardMouse);
         }
