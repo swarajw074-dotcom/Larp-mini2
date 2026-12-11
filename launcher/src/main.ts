@@ -527,18 +527,21 @@ function flushSettingWrites(flashLabel?: string): Promise<void> {
   updateSyncPill()
   const dataDir = config.paths.dataDir
   const write = settingsQueue.then(() => invoke<Values>('save_settings', { dataDir, changes: batch }))
+  let failed = false
   settingsQueue = write
     .then(result => {
       values = result
       if (flashLabel) flashSaved(`Saved · ${flashLabel}`)
     })
     .catch(error => {
+      failed = true
       setNotice(error, true)
-      void refreshSettings()
     })
     .finally(() => {
       savingCount = Math.max(0, savingCount - 1)
       updateSyncPill()
+      // Show what is on disk again; refreshSettings skips while a save is counted.
+      if (failed) void refreshSettings()
     })
   return settingsQueue
 }
