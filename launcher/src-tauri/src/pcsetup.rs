@@ -219,7 +219,8 @@ const MIN_NVIDIA_DRIVER: (u32, u32) = (572, 16);
 
 const MEMORY_KEY: &str = r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management";
 const GRAPHICS_KEY: &str = r"HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
-const GPU_PREFS_KEY: &str = r"HKCU\Software\Microsoft\DirectX\UserGpuPreferences";
+/// Under HKCU: one REG_SZ value per program, named by its full path.
+const GPU_PREFS_SUBKEY: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
 
 /// How the pagefile is set, from the `PagingFiles` value.
 #[derive(Debug, PartialEq)]
@@ -414,8 +415,58 @@ fn check_nvprofile(facts: &Facts, exe: &Path, root: &Path) -> Option<Check> {
     })
 }
 
+/// The GPU preference Windows keeps for `exe`, read through the registry API:
+/// `reg query` prints in the console code page, so a path with non-ASCII
+/// characters never matched. Value names are looked up case-insensitively.
+#[cfg(windows)]
 fn gpu_pref_value(exe: &Path) -> Option<String> {
-    reg_value(GPU_PREFS_KEY, &exe.to_string_lossy())
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
+    use windows::core::HSTRING;
+    let (key, name) = (HSTRING::from(GPU_PREFS_SUBKEY), HSTRING::from(exe.as_os_str()));
+    let mut size = 0u32;
+    // SAFETY: NUL-terminated names; the first call only asks for the size,
+    // the second fills a buffer of `size` bytes.
+    unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, &key, &name, RRF_RT_REG_SZ, None, None, Some(&mut size)).ok().ok()?;
+        let mut data = vec![0u16; (size as usize).div_ceil(2)];
+        RegGetValueW(HKEY_CURRENT_USER, &key, &name, RRF_RT_REG_SZ, None, Some(data.as_mut_ptr().cast()), Some(&mut size))
+            .ok()
+            .ok()?;
+        data.truncate(size as usize / 2);
+        Some(String::from_utf16_lossy(&data).trim_end_matches('\0').to_owned())
+    }
+}
+
+#[cfg(not(windows))]
+fn gpu_pref_value(_exe: &Path) -> Option<String> {
+    None
+}
+
+/// Sets the GPU preference of `exe` to High performance (`GpuPreference=2;`),
+/// creating the key when Windows has none yet.
+#[cfg(windows)]
+fn set_gpu_pref_high(exe: &Path) -> Result<()> {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW};
+    use windows::core::HSTRING;
+    let data: Vec<u16> = "GpuPreference=2;".encode_utf16().chain([0]).collect();
+    // SAFETY: NUL-terminated names and a REG_SZ of `size_of_val(data)` bytes.
+    unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            &HSTRING::from(GPU_PREFS_SUBKEY),
+            &HSTRING::from(exe.as_os_str()),
+            REG_SZ.0,
+            Some(data.as_ptr().cast()),
+            std::mem::size_of_val(data.as_slice()) as u32,
+        )
+        .ok()?;
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn set_gpu_pref_high(_exe: &Path) -> Result<()> {
+    bail!("GPU preferences are a Windows setting.")
 }
 
 fn check_gpu_preference(facts: &Facts, exe: &Path) -> Option<Check> {
@@ -711,12 +762,7 @@ pub fn apply(id: &str, config: &Config, root: &Path) -> Result<String> {
             }
         }
         "gpupref" => {
-            let status = command("reg.exe")
-                .args(["add", GPU_PREFS_KEY, "/v", &exe.to_string_lossy(), "/t", "REG_SZ", "/d", "GpuPreference=2;", "/f"])
-                .status()?;
-            if !status.success() {
-                bail!("Windows refused the GPU preference.");
-            }
+            set_gpu_pref_high(exe).context("Windows refused the GPU preference.")?;
             Ok("vodka.exe now runs on the High performance GPU.".into())
         }
         "shaders" => {
