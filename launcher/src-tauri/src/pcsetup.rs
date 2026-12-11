@@ -1,8 +1,8 @@
 //! PC Setup: checks of the PC that the usual crashes and slowdowns come from
 //! (pagefile, NVIDIA shader heap profile, GPU choice, hardware scheduling,
-//! driver, game files, remappers and overlays, RAM and disk), each with its
-//! fix where one can be applied from here, and the import of saves from a
-//! LarpCity install.
+//! driver, ray-tracing tier, game files, remappers and overlays, RAM and
+//! disk), each with its fix where one can be applied from here, and the
+//! import of saves from a LarpCity install.
 //!
 //! The graphics preset by VRAM is decided here ([`recommended_preset`]) but
 //! applied by the frontend, which owns the launcher config and settings.ini.
@@ -140,6 +140,9 @@ struct Facts {
     nvidia_driver: Option<(u32, u32)>,
     /// Hardware (non-software) adapters.
     adapters: usize,
+    /// The high-performance GPU's `D3D12_RAYTRACING_TIER` (0 none, 10 tier
+    /// 1.0, 11 tier 1.1), when a D3D12 device could be made on it.
+    raytracing_tier: Option<i32>,
     ram_gb: f64,
 }
 
@@ -181,6 +184,7 @@ fn facts() -> Facts {
                 facts.gpu = String::from_utf16_lossy(&desc.Description).trim_end_matches('\0').to_owned();
                 facts.vendor = desc.VendorId;
                 facts.vram_gb = desc.DedicatedVideoMemory as f64 / (1u64 << 30) as f64;
+                facts.raytracing_tier = raytracing_tier(adapter);
                 if desc.VendorId == 0x10de {
                     if let Ok(umd) = adapter.CheckInterfaceSupport(&IDXGIDevice::IID) {
                         facts.nvidia_driver = Some(nvidia_version(umd as u64));
@@ -201,6 +205,28 @@ fn facts() -> Facts {
     Facts::default()
 }
 
+/// The ray-tracing tier of `adapter`, asked as the engine asks it
+/// (`larp_gpu::rt`): `CheckFeatureSupport(D3D12_OPTIONS5)` on a device made
+/// at feature level 12.0 for the query alone and dropped after it.
+#[cfg(windows)]
+fn raytracing_tier(adapter: &windows::Win32::Graphics::Dxgi::IDXGIAdapter1) -> Option<i32> {
+    use windows::Win32::Graphics::{
+        Direct3D::D3D_FEATURE_LEVEL_12_0,
+        Direct3D12::{D3D12_FEATURE_D3D12_OPTIONS5, D3D12_FEATURE_DATA_D3D12_OPTIONS5, D3D12CreateDevice, ID3D12Device},
+    };
+    let mut device: Option<ID3D12Device> = None;
+    let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS5::default();
+    // SAFETY: a device made on a live adapter, and a plain query into a
+    // struct of its size.
+    unsafe {
+        D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_12_0, &mut device).ok()?;
+        device?
+            .CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, (&raw mut options).cast(), size_of_val(&options) as u32)
+            .ok()?;
+    }
+    Some(options.RaytracingTier.0)
+}
+
 /// NVIDIA's version from the user-mode driver version `a.b.c.d` (e.g.
 /// 32.0.15.7216 → 572.16): the last digit of `c` and the four of `d`.
 fn nvidia_version(umd: u64) -> (u32, u32) {
@@ -212,6 +238,11 @@ fn nvidia_version(umd: u64) -> (u32, u32) {
 
 /// The oldest NVIDIA driver the Setup tab is happy with.
 const MIN_NVIDIA_DRIVER: (u32, u32) = (572, 16);
+
+/// `D3D12_RAYTRACING_TIER_1_1`, the tier host ray tracing needs (inline ray
+/// queries): below it the engine makes no ray-tracing structures
+/// (`larp_gpu::rt`), and what the title's rays light stays dark.
+const RAYTRACING_TIER_1_1: i32 = 11;
 
 // ---------------------------------------------------------------------------
 // Checks
@@ -380,6 +411,31 @@ fn check_driver(facts: &Facts) -> Option<Check> {
             format!("{detail} Older than {}.{:02}: update for DLSS 4 / Frame Generation and fewer driver resets.", MIN_NVIDIA_DRIVER.0, MIN_NVIDIA_DRIVER.1),
         )
         .fix("Get the latest driver", false, false)
+    })
+}
+
+fn check_raytracing(facts: &Facts) -> Option<Check> {
+    if facts.gpu.is_empty() {
+        return None;
+    }
+    let title = "Ray tracing (DXR)";
+    let tier_name = |tier: i32| format!("{}.{}", tier / 10, tier % 10);
+    Some(match facts.raytracing_tier {
+        Some(tier) if tier >= RAYTRACING_TIER_1_1 => {
+            Check::new("raytracing", title, Status::Ok, format!("DirectX Raytracing tier {}: supported.", tier_name(tier)))
+        }
+        Some(tier) => {
+            let found = if tier < 10 { "No DirectX Raytracing support".to_owned() } else { format!("DirectX Raytracing tier {} only", tier_name(tier)) };
+            Check::new(
+                "raytracing",
+                title,
+                Status::Warn,
+                format!(
+                    "{found}: VODKA's ray tracing needs tier 1.1, so this GPU is not supported for it: the game's ray-traced lighting is skipped and shadowed sides of objects and interiors render very dark or black. No setting fixes this; it needs a GPU with DXR 1.1 (e.g. GeForce RTX, Radeon RX 6000 or newer, Intel Arc)."
+                ),
+            )
+        }
+        None => Check::new("raytracing", title, Status::Info, "Could not be checked."),
     })
 }
 
@@ -673,6 +729,7 @@ pub fn run_checks(config: &Config, root: &Path, console: &str, texture: &str) ->
     let exe = &config.paths.larp_exe;
     let mut checks = vec![check_gpu(&facts)];
     checks.extend(check_driver(&facts));
+    checks.extend(check_raytracing(&facts));
     checks.extend(check_preset(&facts, console, texture));
     checks.push(check_pagefile(&facts));
     checks.extend(check_nvprofile(&facts, exe, root));
@@ -877,6 +934,25 @@ mod tests {
         assert_eq!(recommended_preset(10.0), Some(("series-s", "default")));
         assert_eq!(recommended_preset(12.0), None);
         assert_eq!(recommended_preset(0.0), None);
+    }
+
+    #[test]
+    fn raytracing_below_tier_1_1_warns_without_a_fix() {
+        #[cfg(windows)]
+        assert_eq!(RAYTRACING_TIER_1_1, windows::Win32::Graphics::Direct3D12::D3D12_RAYTRACING_TIER_1_1.0);
+        let facts = |tier| Facts { gpu: "GPU".into(), raytracing_tier: tier, ..Facts::default() };
+        let ok = check_raytracing(&facts(Some(11))).unwrap();
+        assert_eq!(ok.status, Status::Ok);
+        assert!(ok.detail.contains("tier 1.1"), "{}", ok.detail);
+        for tier in [0, 10] {
+            let warn = check_raytracing(&facts(Some(tier))).unwrap();
+            assert_eq!(warn.status, Status::Warn);
+            assert!(warn.fix.is_none());
+            assert!(warn.detail.contains("not supported") && warn.detail.contains("black"), "{}", warn.detail);
+        }
+        assert!(check_raytracing(&facts(Some(10))).unwrap().detail.starts_with("DirectX Raytracing tier 1.0 only"));
+        assert_eq!(check_raytracing(&facts(None)).unwrap().status, Status::Info);
+        assert!(check_raytracing(&Facts::default()).is_none());
     }
 
     #[test]
