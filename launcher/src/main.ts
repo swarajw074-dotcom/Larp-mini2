@@ -364,7 +364,7 @@ function refineFailureNotice(raw: string): { text: string; actions: NoticeAction
   const isPagefileOom = /os error 1455|virtual memory \/ pagefile|paging file is too small/i.test(raw)
   const isGpuReset = /0x887a000[567]|gpu driver reset|device removed/i.test(raw)
   const isVramOrOom = !isPagefileOom && /0xc0000409|out of vram/i.test(raw)
-  const missingFixes = setupChecks.filter(c => c.fix && c.id !== 'gpu' && c.id !== 'driver')
+  const missingFixes = setupChecks.filter(c => c.fix && !MANUAL_ONLY_FIXES.has(c.id))
   const warnings = setupChecks.filter(c => (c.status === 'bad' || c.status === 'warn') && !c.fix)
 
   const actions: NoticeAction[] = []
@@ -3307,6 +3307,9 @@ async function resetActiveSettingsTab(): Promise<void> {
  * ============================================================================ */
 
 let setupChecks: SetupCheck[] = []
+// Not fixes to apply in bulk: links (AMD notice, driver page) and optional
+// changes the user decides on (the Defender exclusion).
+const MANUAL_ONLY_FIXES = new Set(['gpu', 'driver', 'defender'])
 let setupLoading = false
 let setupBusy: string | null = null
 let setupResults: Record<string, string> = {}
@@ -3379,7 +3382,8 @@ async function applySetupFix(id: string): Promise<boolean> {
     } else if (id === 'driver') {
       await invoke<void>('open_link', { name: 'nvidia-driver' })
     } else {
-      setupResults[id] = await invoke<string>('pc_fix', { config, id })
+      const action = setupChecks.find(c => c.id === id)?.action ?? id
+      setupResults[id] = await invoke<string>('pc_fix', { config, id: action })
     }
     return true
   } catch (error) {
@@ -3392,7 +3396,7 @@ async function applySetupFix(id: string): Promise<boolean> {
 
 async function applyAllSetupFixes(): Promise<void> {
   // Links (AMD notice, driver page) are not fixes: leave them to their buttons.
-  const fixable = setupChecks.filter(c => c.fix && c.id !== 'gpu' && c.id !== 'driver')
+  const fixable = setupChecks.filter(c => c.fix && !MANUAL_ONLY_FIXES.has(c.id))
   for (const check of fixable) await applySetupFix(check.id)
   await refreshSetup()
   const reboot = fixable.some(c => c.reboot)
@@ -3473,7 +3477,7 @@ function renderSaves(): string {
 
 function renderSetup(): string {
   const problems = setupChecks.filter(c => c.status === 'bad' || c.status === 'warn')
-  const fixable = setupChecks.filter(c => c.fix && c.id !== 'gpu' && c.id !== 'driver')
+  const fixable = setupChecks.filter(c => c.fix && !MANUAL_ONLY_FIXES.has(c.id))
   const needsAdmin = fixable.some(c => c.admin)
   const list = setupChecks.length
     ? setupChecks.map(renderSetupRow).join('')

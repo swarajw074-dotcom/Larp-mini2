@@ -205,6 +205,8 @@ export interface SetupCheck {
   fix?: string | null
   admin: boolean
   reboot: boolean
+  /** The id pc_fix takes, when not the check's own id. */
+  action?: string | null
 }
 
 export interface SaveSource {
