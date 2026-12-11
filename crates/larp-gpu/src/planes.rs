@@ -29,10 +29,16 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 
 const SOURCE: &str = r#"
 Texture2D<float4> plane : register(t0);
+ByteAddressBuffer overlay : register(t1);
 SamplerState stretch : register(s0);
 cbuffer Params : register(b0) {
     float paper_white_nits;
     uint flags;
+    uint overlay_pitch;
+    uint overlay_format;
+    float overlay_opacity;
+    uint overlay_width;
+    uint overlay_height;
 };
 struct Corner {
     float4 at : SV_Position;
@@ -66,6 +72,24 @@ float4 texel(Corner c) : SV_Target {
     }
     return col;
 }
+float4 overlay_texel(Corner c) : SV_Target {
+    uint2 pixel = uint2(c.uv * float2(overlay_width, overlay_height));
+    uint row = pixel.y * overlay_pitch;
+    float3 rgb;
+    if (overlay_format == 0) {
+        uint2 words = overlay.Load2(row + pixel.x * 8);
+        rgb = f16tof32(uint3(words.x & 65535, words.x >> 16, words.y & 65535));
+    } else {
+        uint word = overlay.Load(row + pixel.x * 4);
+        if (overlay_format == 1) {
+            rgb = float3(word & 1023, (word >> 10) & 1023, (word >> 20) & 1023) / 1023.0;
+        } else {
+            rgb = float3(word & 255, (word >> 8) & 255, (word >> 16) & 255) / 255.0;
+            if (overlay_format == 2) rgb = rgb.bgr;
+        }
+    }
+    return float4(rgb * overlay_opacity, overlay_opacity);
+}
 "#;
 
 /// Views of planes, in a heap of ours used as a ring: a view lasts until
@@ -82,7 +106,14 @@ struct Pass {
     step: u32,
     next: AtomicU32,
     root: ID3D12RootSignature,
-    made: Mutex<Vec<(i32, bool, Option<ID3D12PipelineState>)>>,
+    made: Mutex<Vec<(i32, Draw, Option<ID3D12PipelineState>)>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Draw {
+    Scene,
+    Plane,
+    Overlay,
 }
 
 // SAFETY: D3D12 objects are free-threaded.
@@ -126,8 +157,15 @@ impl Pass {
                     Constants: D3D12_ROOT_CONSTANTS {
                         ShaderRegister: 0,
                         RegisterSpace: 0,
-                        Num32BitValues: 2,
+                        Num32BitValues: 7,
                     },
+                },
+                ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
+            },
+            D3D12_ROOT_PARAMETER {
+                ParameterType: D3D12_ROOT_PARAMETER_TYPE_SRV,
+                Anonymous: D3D12_ROOT_PARAMETER_0 {
+                    Descriptor: D3D12_ROOT_DESCRIPTOR { ShaderRegister: 1, RegisterSpace: 0 },
                 },
                 ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
             },
@@ -178,32 +216,31 @@ impl Pass {
         }
     }
 
-    /// The pipeline that draws into a target of `format`, blending over it
-    /// (`blend`) or not.
-    fn pipeline(&self, device: &ID3D12Device, format: DXGI_FORMAT, blend: bool) -> Option<ID3D12PipelineState> {
+    fn pipeline(&self, device: &ID3D12Device, format: DXGI_FORMAT, draw: Draw) -> Option<ID3D12PipelineState> {
         let mut made = self.made.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((_, _, pipeline)) = made.iter().find(|m| (m.0, m.1) == (format.0, blend)) {
+        if let Some((_, _, pipeline)) = made.iter().find(|m| (m.0, m.1) == (format.0, draw)) {
             return pipeline.clone();
         }
-        let pipeline = match self.make(device, format, blend) {
+        let pipeline = match self.make(device, format, draw) {
             Ok(pipeline) => Some(pipeline),
             Err(e) => {
-                tracing::warn!(error = %e, format = format.0, blend, "present planes: no pipeline to draw one, it is not shown");
+                tracing::warn!(error = %e, format = format.0, ?draw, "present planes: no pipeline to draw one, it is not shown");
                 None
             }
         };
-        made.push((format.0, blend, pipeline.clone()));
+        made.push((format.0, draw, pipeline.clone()));
         pipeline
     }
 
-    fn make(&self, device: &ID3D12Device, format: DXGI_FORMAT, blend: bool) -> windows::core::Result<ID3D12PipelineState> {
+    fn make(&self, device: &ID3D12Device, format: DXGI_FORMAT, draw: Draw) -> windows::core::Result<ID3D12PipelineState> {
         use windows::core::s;
         let vs = crate::host::compile(SOURCE, s!("corner"), s!("vs_5_1"))?;
-        let ps = crate::host::compile(SOURCE, s!("texel"), s!("ps_5_1"))?;
+        let entry = if draw == Draw::Overlay { s!("overlay_texel") } else { s!("texel") };
+        let ps = crate::host::compile(SOURCE, entry, s!("ps_5_1"))?;
         let code = |bytes: &[u8]| D3D12_SHADER_BYTECODE { pShaderBytecode: bytes.as_ptr().cast(), BytecodeLength: bytes.len() };
         let mut blending = D3D12_BLEND_DESC::default();
         blending.RenderTarget[0] = D3D12_RENDER_TARGET_BLEND_DESC {
-            BlendEnable: blend.into(),
+            BlendEnable: (draw != Draw::Scene).into(),
             SrcBlend: D3D12_BLEND_ONE,
             DestBlend: D3D12_BLEND_INV_SRC_ALPHA,
             BlendOp: D3D12_BLEND_OP_ADD,
@@ -258,7 +295,8 @@ pub(crate) fn record(
     blend: bool,
 ) -> bool {
     let Some(pass) = pass(&host.device) else { return false };
-    let Some(pipeline) = pass.pipeline(&host.device, format, blend) else { return false };
+    let draw = if blend { Draw::Plane } else { Draw::Scene };
+    let Some(pipeline) = pass.pipeline(&host.device, format, draw) else { return false };
     let slot = pass.next.fetch_add(1, Ordering::Relaxed) % VIEWS;
     let view = D3D12_SHADER_RESOURCE_VIEW_DESC {
         Format: viewed,
@@ -284,18 +322,65 @@ pub(crate) fn record(
         let flags: u32 = if hdr && blend { 2 } else if hdr { 1 } else { 0 };
         let constants = [crate::hdr::paper_white().to_bits(), flags];
         list.SetGraphicsRoot32BitConstants(1, constants.len() as u32, constants.as_ptr().cast(), 0);
+        draw_rect(list, target, [0, 0], size);
+    }
+    true
+}
+
+/// Blends the encoded HUD directly from its upload buffer. The back buffer
+/// enters and leaves in COPY_DEST, as it does for the opaque HUD.
+pub(crate) fn record_overlay(
+    host: &crate::host::Host,
+    list: &ID3D12GraphicsCommandList,
+    back: &ID3D12Resource,
+    buffer: &ID3D12Resource,
+    footprint: D3D12_SUBRESOURCE_FOOTPRINT,
+    origin: [u32; 2],
+    opacity: f32,
+) {
+    let Some(pass) = pass(&host.device) else { return };
+    let format = footprint.Format;
+    let Some(pipeline) = pass.pipeline(&host.device, format, Draw::Overlay) else { return };
+    // Match the packed pixel layouts written by overlay::encode.
+    let encoding = match format {
+        DXGI_FORMAT_R16G16B16A16_FLOAT => 0,
+        DXGI_FORMAT_R10G10B10A2_UNORM => 1,
+        DXGI_FORMAT_B8G8R8A8_UNORM => 2,
+        DXGI_FORMAT_R8G8B8A8_UNORM => 3,
+        _ => return,
+    };
+    let size = [footprint.Width, footprint.Height];
+    let constants = [footprint.RowPitch, encoding, opacity.to_bits(), size[0], size[1]];
+    let target = host.rtv(0, Some(back), None);
+    use crate::host::transition;
+    // SAFETY: The upload buffer is in GENERIC_READ and is retained by the caller.
+    unsafe {
+        list.ResourceBarrier(&[transition(back, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_RENDER_TARGET)]);
+        list.SetGraphicsRootSignature(&pass.root);
+        list.SetPipelineState(&pipeline);
+        list.SetGraphicsRootShaderResourceView(2, buffer.GetGPUVirtualAddress());
+        list.SetGraphicsRoot32BitConstants(1, constants.len() as u32, constants.as_ptr().cast(), 2);
+        draw_rect(list, target, origin, size);
+        list.ResourceBarrier(&[transition(back, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_DEST)]);
+    }
+}
+
+unsafe fn draw_rect(list: &ID3D12GraphicsCommandList, target: D3D12_CPU_DESCRIPTOR_HANDLE, [x, y]: [u32; 2], [width, height]: [u32; 2]) {
+    // SAFETY: The caller has set a graphics pipeline and supplied a live target.
+    unsafe {
         list.OMSetRenderTargets(1, Some(&target), false, None);
         list.RSSetViewports(&[D3D12_VIEWPORT {
-            TopLeftX: 0.0,
-            TopLeftY: 0.0,
-            Width: size[0] as f32,
-            Height: size[1] as f32,
+            TopLeftX: x as f32,
+            TopLeftY: y as f32,
+            Width: width as f32,
+            Height: height as f32,
             MinDepth: 0.0,
             MaxDepth: 1.0,
         }]);
-        list.RSSetScissorRects(&[RECT { left: 0, top: 0, right: size[0] as i32, bottom: size[1] as i32 }]);
+        list.RSSetScissorRects(&[RECT {
+            left: x as i32, top: y as i32, right: (x + width) as i32, bottom: (y + height) as i32,
+        }]);
         list.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY(4));
         list.DrawInstanced(3, 1, 0, 0);
     }
-    true
 }

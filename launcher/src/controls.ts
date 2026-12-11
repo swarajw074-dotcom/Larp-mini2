@@ -94,6 +94,12 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'perfOverlayOpacity',
+    label: 'Performance Overlay Opacity',
+    description: 'Adjusts the opacity of the in game overlays. The default is 100% (fully opaque).',
+    control: 'decimal',
+  },
+  {
     key: 'hidePipelineBanner',
     label: 'Hide Compiling Pipelines Banner',
     description: 'Hides the top-of-screen "Compiling pipelines" progress bar while keeping background pipeline compilation active.',
@@ -423,6 +429,7 @@ export const graphicsTabFields: string[] = [
   'texture_detail',
   'gamma',
   'perfOverlay',
+  'perfOverlayOpacity',
   'hidePipelineBanner',
 ]
 
