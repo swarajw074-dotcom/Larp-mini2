@@ -1,0 +1,191 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "repo": "skuza-oss/vodka",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Xbox Series copy of the game: the folder that holds game_scarlett_master.exe.",
+      "help": "VODKA runs the game from your own files and never copies them. Nothing is uploaded.",
+      "formats": [{ "type": "folder" }],
+      "check": { "file": "game_scarlett_master.exe" }
+    }
+  ],
+  "start": {
+    "program": ["vodka.exe"],
+    "args": [
+      "run",
+      "{input:game}/game_scarlett_master.exe",
+      "--execute",
+      "--console",
+      "series-s",
+      "--",
+      "-skipToIIS"
+    ],
+    "env": {
+      "LARP_GAME_DIR": "{input:game}",
+      "LARP_DATA_DIR": "{data}",
+      "LARP_CACHE_DIR": "{data}/cache",
+      "LARP_DLSS_PATH": "{install}/dlss",
+      "LARP_STREAMLINE_DIR": "{install}/streamline",
+      "LARP_FSR_PATH": "{install}/fsr"
+    }
+  },
+  "prepare": {
+    "program": ["scripts/recomplauncher-setup.cmd"],
+    "label": "Downloading the Direct3D 12 and SDL3 runtimes VODKA needs",
+    "done": ["{install}/D3D12/D3D12Core.dll"],
+    "options": [
+      {
+        "id": "nvidia",
+        "label": "NVIDIA DLSS and frame generation",
+        "note": "Downloads NVIDIA's DLSS and Streamline runtimes from their publisher. VODKA is built and tested on NVIDIA RTX cards.",
+        "gpu": "nvidia",
+        "os": ["windows"],
+        "args": ["--nvidia"],
+        "license": {
+          "name": "NVIDIA RTX SDKs license",
+          "url": "https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt"
+        }
+      },
+      {
+        "id": "fsr",
+        "label": "AMD FidelityFX upscaling and frame generation",
+        "note": "Downloads AMD's FidelityFX runtime from its publisher. It works on any card.",
+        "os": ["windows"],
+        "args": ["--fsr"]
+      }
+    ]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{ "path": "{data}/7952987A/settings.ini" }]
+    }
+  ],
+  "settings": [
+    {
+      "id": "display_mode",
+      "label": "Window mode",
+      "group": "Picture",
+      "help": "Borderless fills the monitor and switches apps instantly. Windowed is a normal movable window. Alt+Enter switches while playing.",
+      "choices": [
+        { "label": "Borderless", "set": { "display_mode": "borderless" } },
+        { "label": "Windowed", "set": { "display_mode": "windowed" } }
+      ],
+      "defaults": { "display_mode": "borderless" }
+    },
+    {
+      "id": "hdr",
+      "label": "HDR10",
+      "group": "Picture",
+      "help": "Needs an HDR monitor with HDR turned on in Windows.",
+      "choices": [
+        { "label": "Off", "set": { "hdr": "off" } },
+        { "label": "On", "set": { "hdr": "on" } }
+      ],
+      "defaults": { "hdr": "off" }
+    },
+    {
+      "id": "upscaler",
+      "label": "Upscaler",
+      "group": "Upscaling",
+      "help": "Until you pick one, VODKA uses DLSS where the card has it, otherwise FSR. DLSS needs an NVIDIA RTX card and the DLSS runtime from setup.",
+      "choices": [
+        { "label": "Off", "set": { "upscaler": "off" } },
+        { "label": "DLSS", "set": { "upscaler": "dlss" } },
+        { "label": "FSR", "set": { "upscaler": "fsr" } }
+      ]
+    },
+    {
+      "id": "upscaler_mode",
+      "label": "Upscaler mode",
+      "group": "Upscaling",
+      "help": "How large the picture is drawn before it is upscaled. Performance is the default. Native is Series X only and needs the most VRAM.",
+      "choices": [
+        { "label": "Native", "set": { "upscaler_mode": "native" } },
+        { "label": "Ultra Quality", "set": { "upscaler_mode": "ultra quality" } },
+        { "label": "Quality", "set": { "upscaler_mode": "quality" } },
+        { "label": "Balanced", "set": { "upscaler_mode": "balanced" } },
+        { "label": "Performance", "set": { "upscaler_mode": "performance" } },
+        { "label": "Ultra Performance", "set": { "upscaler_mode": "ultra performance" } }
+      ],
+      "defaults": { "upscaler_mode": "performance" }
+    },
+    {
+      "id": "ray_reconstruction",
+      "label": "Ray Reconstruction",
+      "group": "Upscaling",
+      "help": "DLSS Ray Reconstruction for ray tracing. NVIDIA RTX cards only.",
+      "choices": [
+        { "label": "Off", "set": { "ray_reconstruction": "off" } },
+        { "label": "On", "set": { "ray_reconstruction": "on" } }
+      ],
+      "defaults": { "ray_reconstruction": "off" }
+    },
+    {
+      "id": "frame_generation",
+      "label": "Frame generation",
+      "group": "Upscaling",
+      "help": "Pictures generated between the game's own frames. Needs DLSS, FSR or XeSS upscaling. FSR is 2x only.",
+      "choices": [
+        { "label": "Off", "set": { "frame_generation": "off" } },
+        { "label": "2x", "set": { "frame_generation": "2x" } },
+        { "label": "3x", "set": { "frame_generation": "3x" } },
+        { "label": "4x", "set": { "frame_generation": "4x" } }
+      ],
+      "defaults": { "frame_generation": "off" }
+    },
+    {
+      "id": "frame_generator",
+      "label": "Frame generator",
+      "group": "Upscaling",
+      "help": "What makes the extra frames. Until you pick one, VODKA uses DLSS where the card has it, otherwise FSR.",
+      "choices": [
+        { "label": "DLSS", "set": { "frame_generator": "dlss" } },
+        { "label": "FSR", "set": { "frame_generator": "fsr" } }
+      ]
+    },
+    {
+      "id": "reflex",
+      "label": "NVIDIA Reflex",
+      "group": "Upscaling",
+      "help": "Lower input delay on NVIDIA cards. Boost also holds the card at its highest clock.",
+      "choices": [
+        { "label": "Off", "set": { "reflex": "off" } },
+        { "label": "On", "set": { "reflex": "on" } },
+        { "label": "Boost", "set": { "reflex": "boost" } }
+      ],
+      "defaults": { "reflex": "on" }
+    },
+    {
+      "id": "texture_detail",
+      "label": "Texture detail",
+      "group": "Picture",
+      "help": "Dropping levels uses less VRAM, which helps on 8 GB cards.",
+      "choices": [
+        { "label": "Full", "set": { "texture_detail": "full" } },
+        { "label": "1 level down", "set": { "texture_detail": "1 level down" } },
+        { "label": "2 levels down", "set": { "texture_detail": "2 levels down" } }
+      ],
+      "defaults": { "texture_detail": "full" }
+    }
+  ],
+  "saves": ["{data}/7952987A/saves"],
+  "folders": {
+    "saves": [{ "path": "{data}/7952987A/saves" }],
+    "logs": [{ "path": "{data}/7952987A" }]
+  },
+  "actions": [
+    {
+      "id": "saves",
+      "label": "Saves",
+      "help": "Your saves. They are kept apart from VODKA's files, so updates never touch them.",
+      "open": "saves"
+    }
+  ],
+  "system": {
+    "windows": { "version": "10" }
+  }
+}
